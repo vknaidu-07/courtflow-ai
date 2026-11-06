@@ -1,0 +1,13 @@
+:root {
+  --ivory: #f5f1e8;
+  --surface: #fffdf8;
+  --charcoal: #272622;
+  --slate: #69675f;
+  --bronze: #9a6f3f;
+  --green: #496b57;
+  --red: #a64b42;
+  --line: #ded8cb;
+  --radius: 8px;
+  --shadow: 0 16px 40px rgba(39, 38, 34, .08);
+  --ease: 180ms ease;
+}

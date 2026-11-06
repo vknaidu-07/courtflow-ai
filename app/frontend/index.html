@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CourtFlow AI — Judicial Intelligence Workspace</title>
+  <link rel="stylesheet" href="/static/styles/tokens.css">
+  <link rel="stylesheet" href="/static/styles/app.css">
+</head>
+<body>
+  <main class="login" id="login-view">
+    <div class="login-card">
+      <p class="eyebrow">SIMULATION ENVIRONMENT</p>
+      <h1>CourtFlow <em>AI</em></h1>
+      <p class="lede">A calm, approval-first workspace for authorised district judiciary administration.</p>
+      <form id="login-form">
+        <label for="employee-id">Employee ID</label>
+        <input id="employee-id" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <button type="submit">Enter workspace</button>
+        <p class="error" id="login-error" role="alert"></p>
+      </form>
+    </div>
+  </main>
+  <main class="workspace hidden" id="workspace-view">
+    <aside class="sidebar">
+      <div class="brand">CourtFlow <em>AI</em></div>
+      <p class="eyebrow">JUDICIAL INTELLIGENCE WORKSPACE</p>
+      <button class="new-button" id="new-conversation">+ New conversation</button>
+      <label class="search-label" for="conversation-search">Search</label>
+      <input id="conversation-search" placeholder="Conversations">
+      <nav id="conversation-list" aria-label="Recent conversations"></nav>
+      <div class="sidebar-footer">
+        <div id="identity-summary"></div>
+        <button class="quiet-button" id="logout">Log out</button>
+      </div>
+    </aside>
+    <section class="conversation">
+      <header class="context-header">
+        <div><p class="eyebrow">ACTIVE SECTION</p><strong id="active-context">Loading…</strong></div>
+        <span class="simulation-badge">SYNTHETIC — NOT AN OFFICIAL COURT RECORD</span>
+      </header>
+      <div class="messages" id="messages" aria-live="polite">
+        <div class="empty-state" id="empty-state">
+          <p class="eyebrow">BEGIN WITH AN INSTRUCTION</p>
+          <h2>The conversation is your workspace.</h2>
+          <div class="suggestions">
+            <button>Identify missing information</button>
+            <button>Prepare a draft office note</button>
+            <button>Summarise a set of records</button>
+          </div>
+        </div>
+      </div>
+      <form class="composer" id="composer">
+        <textarea id="message-input" rows="3" placeholder="Describe the work you want to prepare…" required></textarea>
+        <div class="composer-actions">
+          <label class="attach">Attach file <input id="file-input" type="file" accept=".txt,.pdf,.docx,.xlsx"></label>
+          <span id="file-status" class="muted"></span>
+          <button type="submit">Send instruction</button>
+        </div>
+      </form>
+    </section>
+  </main>
+  <script src="/static/scripts/app.js"></script>
+</body>
+</html>
