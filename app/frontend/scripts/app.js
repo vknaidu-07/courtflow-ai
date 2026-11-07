@@ -19,6 +19,76 @@ let isSubmitting = false;
 
 const $ = (id) => document.getElementById(id);
 
+function escapeHtml(str) {
+  if (!str) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+/* ------------------- LUCIDE ICONS REFRESH ------------------- */
+function refreshIcons(container = document) {
+  if (window.lucide && typeof window.lucide.createIcons === "function") {
+    try {
+      window.lucide.createIcons({
+        root: container,
+        attrs: {
+          class: ["lucide"]
+        }
+      });
+    } catch (e) {
+      // ignore icon rendering edge-cases
+    }
+  }
+}
+
+/* ------------------- THEME SYSTEM ------------------- */
+function getSavedTheme() {
+  return localStorage.getItem("courtflow_theme") || "dark";
+}
+
+function applyTheme(themeChoice) {
+  localStorage.setItem("courtflow_theme", themeChoice);
+  let effectiveTheme = themeChoice;
+  if (themeChoice === "system") {
+    effectiveTheme = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  }
+  document.documentElement.setAttribute("data-theme", effectiveTheme);
+  document.documentElement.setAttribute("data-theme-setting", themeChoice);
+
+  // Update active state on all theme buttons across headers, sidebar, login
+  document.querySelectorAll(".theme-switch-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.themeVal === themeChoice);
+  });
+}
+
+function initThemeSwitcher() {
+  const currentTheme = getSavedTheme();
+  applyTheme(currentTheme);
+
+  // React to OS dark/light mode changes when 'system' is selected
+  if (window.matchMedia) {
+    window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => {
+      if (localStorage.getItem("courtflow_theme") === "system") {
+        applyTheme("system");
+      }
+    });
+  }
+
+  // Attach click handler via event delegation
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest(".theme-switch-btn");
+    if (btn && btn.dataset.themeVal) {
+      e.preventDefault();
+      applyTheme(btn.dataset.themeVal);
+    }
+  });
+}
+
+/* ------------------- API CLIENT ------------------- */
 async function api(path, options = {}) {
   const response = await fetch(path, { credentials: "same-origin", ...options });
   if (!response.ok) {
@@ -203,7 +273,9 @@ function renderSidebarTree() {
         const expanderBtn = document.createElement("button");
         expanderBtn.className = "case-expander";
         expanderBtn.type = "button";
-        expanderBtn.textContent = isExpanded ? "▾" : "▸";
+        expanderBtn.innerHTML = isExpanded 
+          ? '<i data-lucide="chevron-down" class="lucide-sm"></i>' 
+          : '<i data-lucide="chevron-right" class="lucide-sm"></i>';
         expanderBtn.title = isExpanded ? "Collapse Case" : "Expand Case";
         expanderBtn.onclick = (e) => {
           e.stopPropagation();
@@ -218,7 +290,9 @@ function renderSidebarTree() {
 
         const icon = document.createElement("span");
         icon.className = "case-icon";
-        icon.textContent = cs.is_pinned ? "📌" : "📁";
+        icon.innerHTML = cs.is_pinned 
+          ? '<i data-lucide="pin" class="lucide-sm"></i>' 
+          : '<i data-lucide="folder" class="lucide-sm"></i>';
 
         const name = document.createElement("span");
         name.className = "case-name";
@@ -232,7 +306,7 @@ function renderSidebarTree() {
         const menuBtn = document.createElement("button");
         menuBtn.className = "case-menu-trigger";
         menuBtn.type = "button";
-        menuBtn.textContent = "⋮";
+        menuBtn.innerHTML = '<i data-lucide="more-vertical" class="lucide-sm"></i>';
         menuBtn.title = "Case options";
         menuBtn.onclick = (e) => {
           e.stopPropagation();
@@ -250,7 +324,7 @@ function renderSidebarTree() {
           const newInCase = document.createElement("button");
           newInCase.className = "new-in-case-btn";
           newInCase.type = "button";
-          newInCase.textContent = "+ New in Case";
+          newInCase.innerHTML = '<i data-lucide="plus" class="lucide-sm"></i> New in Case';
           newInCase.onclick = (e) => {
             e.stopPropagation();
             createConversation(cs.id);
@@ -287,13 +361,13 @@ function renderSidebarTree() {
     $("archived-section").classList.remove("hidden");
     const chevron = $("archived-chevron");
     if (state.archivedExpanded) {
-      chevron.textContent = "▾";
+      chevron.innerHTML = '<i data-lucide="chevron-down" class="lucide-sm"></i>';
       archivedList.classList.remove("hidden");
       archivedList.replaceChildren(
         ...archivedCases.map((cs) => {
           const row = document.createElement("div");
           row.className = "case-row";
-          row.innerHTML = `<span class="case-icon">📦</span><span class="case-name">${cs.name} (Case)</span>`;
+          row.innerHTML = `<span class="case-icon"><i data-lucide="archive" class="lucide-sm"></i></span><span class="case-name">${escapeHtml(cs.name)} (Case)</span>`;
           const restoreBtn = document.createElement("button");
           restoreBtn.className = "sidebar-group-action";
           restoreBtn.textContent = "Restore";
@@ -308,7 +382,7 @@ function renderSidebarTree() {
         ...archivedConvs.map((conv) => {
           const item = document.createElement("div");
           item.className = "conversation-item";
-          item.innerHTML = `<span class="conversation-link">📦 ${conv.title}</span>`;
+          item.innerHTML = `<span class="conversation-link"><i data-lucide="archive" class="lucide-sm"></i> <span>${escapeHtml(conv.title)}</span></span>`;
           const restoreBtn = document.createElement("button");
           restoreBtn.className = "sidebar-group-action";
           restoreBtn.textContent = "Restore";
@@ -322,12 +396,14 @@ function renderSidebarTree() {
         })
       );
     } else {
-      chevron.textContent = "▸";
+      chevron.innerHTML = '<i data-lucide="chevron-right" class="lucide-sm"></i>';
       archivedList.classList.add("hidden");
     }
   } else {
     $("archived-section").classList.add("hidden");
   }
+
+  refreshIcons($("sidebar-tree"));
 }
 
 function renderConversationItem(conv) {
@@ -338,7 +414,10 @@ function renderConversationItem(conv) {
   const btn = document.createElement("button");
   btn.className = "conversation-link";
   btn.type = "button";
-  btn.textContent = (conv.is_pinned ? "📌 " : "") + conv.title;
+  const iconHtml = conv.is_pinned 
+    ? '<i data-lucide="pin" class="lucide-sm"></i> ' 
+    : '<i data-lucide="message-square" class="lucide-sm"></i> ';
+  btn.innerHTML = `${iconHtml}<span>${escapeHtml(conv.title)}</span>`;
   btn.title = conv.title + (conv.case_name ? ` (Case: ${conv.case_name})` : "");
   btn.dataset.id = conv.id;
   btn.onclick = () => selectConversation(conv.id);
@@ -346,7 +425,7 @@ function renderConversationItem(conv) {
   const menuBtn = document.createElement("button");
   menuBtn.className = "conv-menu-trigger";
   menuBtn.type = "button";
-  menuBtn.textContent = "⋮";
+  menuBtn.innerHTML = '<i data-lucide="more-vertical" class="lucide-sm"></i>';
   menuBtn.title = "Conversation options";
   menuBtn.onclick = (e) => {
     e.stopPropagation();
@@ -418,9 +497,9 @@ async function openCaseWorkspace(caseId) {
         const card = document.createElement("div");
         card.className = "case-card";
         card.innerHTML = `
-          <div class="case-card-title">${cv.title}</div>
+          <div class="case-card-title"><i data-lucide="message-square" class="lucide-sm"></i> ${escapeHtml(cv.title)}</div>
           <div class="case-card-meta">
-            <span>${cv.is_pinned ? "📌 Pinned · " : ""}${new Date(cv.updated_at).toLocaleDateString()}</span>
+            <span>${cv.is_pinned ? '<i data-lucide="pin" class="lucide-sm"></i> Pinned · ' : ''}${new Date(cv.updated_at).toLocaleDateString()}</span>
             <span>Open conversation →</span>
           </div>
         `;
@@ -440,10 +519,12 @@ async function openCaseWorkspace(caseId) {
         const card = document.createElement("div");
         card.className = "case-card";
         card.innerHTML = `
-          <div class="case-card-title">📎 ${doc.filename}</div>
+          <div class="case-card-title"><i data-lucide="file-text" class="lucide-sm"></i> ${escapeHtml(doc.filename)}</div>
           <div class="case-card-meta">
-            <span>${doc.section} · ${(doc.size / 1024).toFixed(1)} KB</span>
-            <a href="/files/${doc.id}/download" target="_blank" download style="color:var(--bronze)">Download</a>
+            <span>${escapeHtml(doc.section)} · ${(doc.size / 1024).toFixed(1)} KB</span>
+            <a href="/files/${doc.id}/download" target="_blank" download class="btn-secondary" style="font-size:0.76rem;padding:3px 8px;">
+              <i data-lucide="download" class="lucide-sm"></i> Download
+            </a>
           </div>
         `;
         return card;
@@ -462,6 +543,7 @@ async function openCaseWorkspace(caseId) {
 
   setCaseTab("conversations");
   renderSidebarTree();
+  refreshIcons($("case-workspace-view"));
 }
 
 function setCaseTab(tabName) {
@@ -504,6 +586,7 @@ async function selectConversation(id) {
 
   renderSidebarTree();
   $("message-input").focus();
+  refreshIcons();
 }
 
 async function createConversation(caseId = null) {
@@ -537,6 +620,7 @@ async function createConversation(caseId = null) {
 
   await loadAppData();
   $("message-input").focus();
+  refreshIcons();
 }
 
 function renderMessage(role, content) {
@@ -560,11 +644,11 @@ function renderChips() {
     ...state.pendingFiles.map((file, idx) => {
       const chip = document.createElement("div");
       chip.className = "chip";
-      chip.textContent = `📎 ${file.filename}`;
+      chip.innerHTML = `<i data-lucide="paperclip" class="lucide-sm"></i> <span>${escapeHtml(file.filename)}</span>`;
       const removeBtn = document.createElement("button");
       removeBtn.className = "chip-remove";
       removeBtn.type = "button";
-      removeBtn.textContent = "✕";
+      removeBtn.innerHTML = '<i data-lucide="x" class="lucide-sm"></i>';
       removeBtn.onclick = () => {
         state.pendingFiles.splice(idx, 1);
         renderChips();
@@ -574,6 +658,7 @@ function renderChips() {
       return chip;
     })
   );
+  refreshIcons(container);
 }
 
 function showEmptyState() {
@@ -615,6 +700,8 @@ function hideContextMenus() {
   state.activeMenuTarget = null;
 }
 
+document.addEventListener("click", () => hideContextMenus());
+
 function positionMenu(menu, event) {
   menu.classList.remove("hidden");
   const rect = event.target.getBoundingClientRect();
@@ -628,10 +715,18 @@ function showConversationMenu(e, conv) {
   const menu = $("conversation-context-menu");
 
   const pinBtn = menu.querySelector('[data-action="pin"]');
-  if (pinBtn) pinBtn.textContent = conv.is_pinned ? "📌 Unpin conversation" : "📌 Pin conversation";
+  if (pinBtn) {
+    pinBtn.innerHTML = conv.is_pinned 
+      ? '<i data-lucide="pin-off" class="lucide-sm"></i> Unpin conversation' 
+      : '<i data-lucide="pin" class="lucide-sm"></i> Pin conversation';
+  }
 
   const moveBtn = menu.querySelector('[data-action="move"]');
-  if (moveBtn) moveBtn.textContent = conv.case_id ? "📁 Move to another Case…" : "📁 Move to Case…";
+  if (moveBtn) {
+    moveBtn.innerHTML = conv.case_id 
+      ? '<i data-lucide="folder-input" class="lucide-sm"></i> Move to another Case…' 
+      : '<i data-lucide="folder-input" class="lucide-sm"></i> Move to Case…';
+  }
 
   const removeCaseBtn = $("menu-conv-remove-case");
   if (removeCaseBtn) {
@@ -643,9 +738,14 @@ function showConversationMenu(e, conv) {
   }
 
   const archBtn = menu.querySelector('[data-action="archive"]');
-  if (archBtn) archBtn.textContent = conv.is_archived ? "📦 Restore" : "📦 Archive";
+  if (archBtn) {
+    archBtn.innerHTML = conv.is_archived 
+      ? '<i data-lucide="rotate-ccw" class="lucide-sm"></i> Restore' 
+      : '<i data-lucide="archive" class="lucide-sm"></i> Archive';
+  }
 
   positionMenu(menu, e);
+  refreshIcons(menu);
 }
 
 function showCaseMenu(e, cs) {
@@ -654,12 +754,21 @@ function showCaseMenu(e, cs) {
   const menu = $("case-context-menu");
 
   const pinBtn = menu.querySelector('[data-action="pin"]');
-  if (pinBtn) pinBtn.textContent = cs.is_pinned ? "📌 Unpin Case" : "📌 Pin Case";
+  if (pinBtn) {
+    pinBtn.innerHTML = cs.is_pinned 
+      ? '<i data-lucide="pin-off" class="lucide-sm"></i> Unpin Case' 
+      : '<i data-lucide="pin" class="lucide-sm"></i> Pin Case';
+  }
 
   const archBtn = menu.querySelector('[data-action="archive"]');
-  if (archBtn) archBtn.textContent = cs.is_archived ? "📦 Restore Case" : "📦 Archive Case";
+  if (archBtn) {
+    archBtn.innerHTML = cs.is_archived 
+      ? '<i data-lucide="rotate-ccw" class="lucide-sm"></i> Restore Case' 
+      : '<i data-lucide="archive" class="lucide-sm"></i> Archive Case';
+  }
 
   positionMenu(menu, e);
+  refreshIcons(menu);
 }
 
 // Conversation context menu actions
@@ -673,7 +782,7 @@ $("conversation-context-menu").addEventListener("click", async (e) => {
     if (state.conversationId === conv.id) {
       startRename();
     } else {
-      const newTitle = prompt("Rename conversation:", conv.title);
+      const newTitle = prompt("Enter new title for conversation:", conv.title);
       if (newTitle && newTitle.trim()) {
         await api(`/conversations/${conv.id}`, {
           method: "PATCH",
@@ -704,7 +813,7 @@ $("conversation-context-menu").addEventListener("click", async (e) => {
     await api(endpoint, { method: "POST" });
     await loadAppData();
   } else if (action === "delete") {
-    openDeleteModal("conversation", conv.id, conv.title, "This conversation and its draft messages will be deleted from your active workspace. An audit record is securely preserved.");
+    openDeleteModal("conversation", conv.id, conv.title);
   }
 });
 
@@ -736,15 +845,15 @@ $("case-context-menu").addEventListener("click", async (e) => {
       $("case-workspace-back-btn").click();
     }
   } else if (action === "delete") {
-    openDeleteModal("case", cs.id, cs.name, "Deleting this Case safely preserves its associated conversations and files by detaching them into Recents.");
+    openDeleteModal("case", cs.id, cs.name);
   }
 });
 
-window.addEventListener("click", hideContextMenus);
-
 /* ------------------- MODALS ------------------- */
+// Case Create / Edit Modal
 function openNewCaseModal() {
   $("case-modal-title").textContent = "Create New Case";
+  $("case-modal-submit").innerHTML = '<i data-lucide="check" class="lucide-sm"></i> Create Case';
   $("case-form-name").value = "";
   $("case-form-category").value = "";
   $("case-form-ref").value = "";
@@ -754,10 +863,12 @@ function openNewCaseModal() {
   $("case-modal-form").dataset.caseId = "";
   $("case-modal").classList.remove("hidden");
   $("case-form-name").focus();
+  refreshIcons($("case-modal"));
 }
 
 function openEditCaseModal(cs) {
-  $("case-modal-title").textContent = "Edit Case Details";
+  $("case-modal-title").textContent = "Edit Case";
+  $("case-modal-submit").innerHTML = '<i data-lucide="check" class="lucide-sm"></i> Save Changes';
   $("case-form-name").value = cs.name;
   $("case-form-section").value = cs.section;
   $("case-form-category").value = cs.category || "";
@@ -768,6 +879,7 @@ function openEditCaseModal(cs) {
   $("case-modal-form").dataset.caseId = cs.id;
   $("case-modal").classList.remove("hidden");
   $("case-form-name").focus();
+  refreshIcons($("case-modal"));
 }
 
 $("case-modal-close").onclick = () => $("case-modal").classList.add("hidden");
@@ -821,6 +933,7 @@ function openMoveModal(convId) {
   $("move-modal").classList.remove("hidden");
   $("move-case-search").value = "";
   $("move-case-search").focus();
+  refreshIcons($("move-modal"));
 }
 
 function renderMoveList(query = "") {
@@ -829,7 +942,7 @@ function renderMoveList(query = "") {
   const unassignedItem = document.createElement("button");
   unassignedItem.className = "modal-select-item";
   unassignedItem.type = "button";
-  unassignedItem.textContent = "📂 Remove from Case (Move to Recents)";
+  unassignedItem.innerHTML = '<i data-lucide="folder-minus" class="lucide-sm"></i> Remove from Case (Move to Recents)';
   unassignedItem.onclick = () => executeMove(null);
 
   const activeCases = state.cases.filter((c) => !c.is_archived && (!cleanQ || c.name.toLowerCase().includes(cleanQ)));
@@ -839,11 +952,12 @@ function renderMoveList(query = "") {
       const btn = document.createElement("button");
       btn.className = "modal-select-item";
       btn.type = "button";
-      btn.textContent = `📁 ${cs.name} (${cs.section})`;
+      btn.innerHTML = `<i data-lucide="folder" class="lucide-sm"></i> ${escapeHtml(cs.name)} <span class="muted">(${escapeHtml(cs.section)})</span>`;
       btn.onclick = () => executeMove(cs.id);
       return btn;
     })
   );
+  refreshIcons(container);
 }
 
 async function executeMove(targetCaseId) {
@@ -866,17 +980,22 @@ async function executeMove(targetCaseId) {
   }
 }
 
-$("move-case-search").oninput = (e) => renderMoveList(e.target.value);
+$("move-case-search").oninput = (e) => {
+  renderMoveList(e.target.value);
+};
 $("move-modal-close").onclick = () => $("move-modal").classList.add("hidden");
 $("move-modal-cancel").onclick = () => $("move-modal").classList.add("hidden");
 
-// Delete Confirmation Modal
-function openDeleteModal(type, id, name, safeguardNote) {
-  state.pendingDeleteTarget = { type, id, name };
-  $("delete-modal-title").textContent = type === "case" ? `Delete Case: ${name}` : `Delete Conversation: ${name}`;
-  $("delete-modal-message").textContent = `Are you sure you want to delete "${name}"?`;
-  $("delete-safeguard-note").textContent = safeguardNote;
+// Delete Safeguard Modal
+function openDeleteModal(type, id, title) {
+  state.pendingDeleteTarget = { type, id, title };
+  $("delete-modal-title").textContent = type === "case" ? "Delete Case" : "Delete Conversation";
+  $("delete-modal-message").innerHTML = `Are you sure you want to delete <strong>"${escapeHtml(title)}"</strong>?`;
+  $("delete-safeguard-note").textContent = type === "case" 
+    ? "Deleting this Case will not delete its conversations; they will safely return to Recents." 
+    : "This conversation will be removed from navigation. Audit logs are preserved.";
   $("delete-modal").classList.remove("hidden");
+  refreshIcons($("delete-modal"));
 }
 
 $("delete-modal-close").onclick = () => $("delete-modal").classList.add("hidden");
@@ -911,34 +1030,42 @@ $("delete-modal-confirm").onclick = async () => {
   }
 };
 
-/* ------------------- UNIFIED SEARCH ------------------- */
-const searchInput = $("sidebar-search");
-const searchClear = $("sidebar-search-clear");
-let searchDebounce = null;
+/* ------------------- UNIFIED SEARCH IN SIDEBAR ------------------- */
+let searchDebounceTimer = null;
 
-searchInput.addEventListener("input", (e) => {
-  const q = e.target.value.trim();
-  if (q.length > 0) {
-    searchClear.classList.remove("hidden");
-    clearTimeout(searchDebounce);
-    searchDebounce = setTimeout(() => performSearch(q), 200);
+$("sidebar-search").oninput = (e) => {
+  const query = e.target.value;
+  if (query.trim().length > 0) {
+    $("sidebar-search-clear").classList.remove("hidden");
   } else {
-    clearSearch();
+    $("sidebar-search-clear").classList.add("hidden");
   }
-});
 
-searchClear.addEventListener("click", clearSearch);
+  clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = setTimeout(() => {
+    handleSidebarSearch(query);
+  }, 220);
+};
+
+$("sidebar-search-clear").onclick = () => {
+  $("sidebar-search").value = "";
+  $("sidebar-search-clear").classList.add("hidden");
+  clearSearch();
+};
 
 function clearSearch() {
-  searchInput.value = "";
-  searchClear.classList.add("hidden");
   $("search-results-view").classList.add("hidden");
   $("sidebar-tree").classList.remove("hidden");
 }
 
-async function performSearch(query) {
+async function handleSidebarSearch(query) {
+  const clean = query.trim();
+  if (!clean) {
+    clearSearch();
+    return;
+  }
   try {
-    const res = await (await api(`/search?q=${encodeURIComponent(query)}`)).json();
+    const res = await (await api(`/search?q=${encodeURIComponent(clean)}`)).json();
     $("sidebar-tree").classList.add("hidden");
     $("search-results-view").classList.remove("hidden");
 
@@ -952,7 +1079,7 @@ async function performSearch(query) {
         ...res.cases.map((cs) => {
           const btn = document.createElement("button");
           btn.className = "search-item";
-          btn.innerHTML = `📁 <strong>${cs.name}</strong> <span class="muted">(${cs.section})</span>`;
+          btn.innerHTML = `<i data-lucide="folder" class="lucide-sm"></i> <strong>${escapeHtml(cs.name)}</strong> <span class="muted">(${escapeHtml(cs.section)})</span>`;
           btn.onclick = () => {
             clearSearch();
             openCaseWorkspace(cs.id);
@@ -969,7 +1096,7 @@ async function performSearch(query) {
         ...res.conversations.map((cv) => {
           const btn = document.createElement("button");
           btn.className = "search-item";
-          btn.innerHTML = `💬 <strong>${cv.title}</strong> ${cv.case_name ? `<span class="muted">[Case: ${cv.case_name}]</span>` : ""}`;
+          btn.innerHTML = `<i data-lucide="message-square" class="lucide-sm"></i> <strong>${escapeHtml(cv.title)}</strong> ${cv.case_name ? `<span class="muted">[Case: ${escapeHtml(cv.case_name)}]</span>` : ""}`;
           btn.onclick = () => {
             clearSearch();
             selectConversation(cv.id);
@@ -978,6 +1105,7 @@ async function performSearch(query) {
         })
       );
     }
+    refreshIcons($("search-results-view"));
   } catch (err) {
     console.error("Search failed:", err);
   }
@@ -988,18 +1116,21 @@ $("file-input").onchange = async () => {
   const file = $("file-input").files[0];
   if (!file) return;
   const form = new FormData();
-  form.append("upload", file);
-  if (state.currentCaseId) form.append("case_id", state.currentCaseId);
-  $("file-status").textContent = "Uploading & extracting…";
+  form.append("file", file);
+  if (state.currentCaseId) {
+    form.append("case_id", state.currentCaseId);
+  }
+  $("file-status").textContent = "Uploading…";
   try {
-    const endpoint = state.currentCaseId ? `/files?case_id=${state.currentCaseId}` : "/files";
-    const res = await (await api(endpoint, { method: "POST", body: form })).json();
-    state.pendingFiles.push({ id: res.id, filename: res.filename || file.name });
+    const uploaded = await (await api("/files/upload", { method: "POST", body: form })).json();
+    state.pendingFiles.push(uploaded);
     renderChips();
-    $("file-status").textContent = `${file.name} attached`;
+    $("file-status").textContent = "";
+  } catch (err) {
+    $("file-status").textContent = "Upload failed.";
+    alert(`Could not upload file: ${err.message}`);
+  } finally {
     $("file-input").value = "";
-  } catch (error) {
-    $("file-status").textContent = error.message;
   }
 };
 
@@ -1007,49 +1138,51 @@ $("case-file-upload-input").onchange = async () => {
   const file = $("case-file-upload-input").files[0];
   if (!file || !state.currentCaseId) return;
   const form = new FormData();
-  form.append("upload", file);
+  form.append("file", file);
+  form.append("case_id", state.currentCaseId);
   try {
-    await api(`/files?case_id=${state.currentCaseId}`, { method: "POST", body: form });
-    $("case-file-upload-input").value = "";
+    await api("/files/upload", { method: "POST", body: form });
     await openCaseWorkspace(state.currentCaseId);
+    await loadAppData();
   } catch (err) {
-    alert(`File upload failed: ${err.message}`);
+    alert(`Case file upload failed: ${err.message}`);
+  } finally {
+    $("case-file-upload-input").value = "";
   }
 };
 
-/* ------------------- CHAT INPUT: ENTER TO SEND & SUBMISSION ------------------- */
-const messageInput = $("message-input");
-messageInput.addEventListener("input", () => autoResizeTextarea(messageInput));
+/* ------------------- COMPOSER & STREAMING ------------------- */
+$("message-input").oninput = (e) => {
+  autoResizeTextarea(e.target);
+};
 
-// ChatGPT-style keyboard behaviour:
-// 1. Enter sends immediately (preventing default newline)
-// 2. Shift + Enter inserts newline naturally
-// 3. Prevent duplicate submission if already submitting
-messageInput.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && !event.shiftKey) {
-    event.preventDefault();
+// Enter to send, Shift+Enter for newline
+$("message-input").onkeydown = (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
     if (!isSubmitting) {
       $("composer").requestSubmit();
     }
   }
-});
+};
 
 $("composer").onsubmit = async (event) => {
   event.preventDefault();
+
   if (isSubmitting) return;
 
   const content = $("message-input").value.trim();
-  if (!content) return; // Do not send empty or whitespace-only messages
+  if (!content) return;
 
-  const submitBtn = $("composer").querySelector("button[type='submit']");
+  isSubmitting = true;
+  const submitBtn = $("composer").querySelector('button[type="submit"]');
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '<i data-lucide="loader-2" class="lucide-sm"></i> Sending…';
+    refreshIcons(submitBtn);
+  }
 
   try {
-    isSubmitting = true;
-    if (submitBtn) {
-      submitBtn.disabled = true;
-      submitBtn.textContent = "Sending…";
-    }
-
     // If no active conversation, create one (independent if no case, or inside current case)
     if (!state.conversationId) {
       await createConversation(state.currentCaseId);
@@ -1097,7 +1230,12 @@ $("composer").onsubmit = async (event) => {
             updateHeaderTitle(event.title);
             const activeBtn = document.querySelector(`.conversation-link[data-id="${state.conversationId}"]`);
             if (activeBtn) {
-              activeBtn.textContent = event.title;
+              const span = activeBtn.querySelector("span");
+              if (span) {
+                span.textContent = event.title;
+              } else {
+                activeBtn.textContent = event.title;
+              }
               activeBtn.title = event.title;
             }
           } else if (event.content) {
@@ -1120,7 +1258,8 @@ $("composer").onsubmit = async (event) => {
     isSubmitting = false;
     if (submitBtn) {
       submitBtn.disabled = false;
-      submitBtn.textContent = "Send instruction";
+      submitBtn.innerHTML = '<i data-lucide="send" class="lucide-sm"></i> Send instruction';
+      refreshIcons(submitBtn);
     }
     $("message-input").focus();
     scrollToBottom(true);
@@ -1156,6 +1295,7 @@ $("login-form").onsubmit = async (event) => {
     } else {
       await createConversation(null);
     }
+    refreshIcons();
   } catch {
     $("login-error").textContent = "Unable to authenticate with those details.";
   }
@@ -1241,10 +1381,15 @@ async function initSession() {
       await createConversation(null);
     }
   } catch {
+    // Session not active, show login
     $("login-view").classList.remove("hidden");
     $("workspace-view").classList.add("hidden");
   }
+  refreshIcons();
 }
 
+// Initialise theme, suggestion listeners, and session
+initThemeSwitcher();
 attachSuggestionListeners();
 initSession();
+refreshIcons();

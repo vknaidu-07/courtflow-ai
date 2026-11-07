@@ -1,13 +1,263 @@
 :root {
-  --ivory: #f5f1e8;
-  --surface: #fffdf8;
-  --charcoal: #272622;
-  --slate: #69675f;
-  --bronze: #9a6f3f;
-  --green: #496b57;
-  --red: #a64b42;
-  --line: #ded8cb;
+  /* Typography & Structure */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+  --radius-xs: 3px;
+  --radius-sm: 6px;
   --radius: 8px;
-  --shadow: 0 16px 40px rgba(39, 38, 34, .08);
-  --ease: 180ms ease;
+  --radius-lg: 12px;
+  --radius-pill: 9999px;
+  --ease: 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.1);
+  --shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.2);
+}
+
+/* ==========================================================================
+   DARK THEME (Pure black #000000, white text, subtle grey separation, restrained red)
+   ========================================================================== */
+:root,
+:root[data-theme="dark"] {
+  /* Canvas & Layout */
+  --bg-app: #000000;
+  --bg-main: #000000;
+  --bg-sidebar: #000000;
+  --bg-card: #0A0A0A;
+  --bg-secondary: #141414;
+  --bg-hover: #1A1A1A;
+  --bg-active: #222222;
+
+  /* Typography */
+  --text-primary: #FFFFFF;
+  --text-secondary: #B3B3B3;
+  --text-muted: #737373;
+  --text-inverse: #000000;
+
+  /* Borders & Dividers */
+  --border: #292929;
+  --border-subtle: #1F1F1F;
+  --border-focus: #FFFFFF;
+
+  /* Accent Red (Restrained) */
+  --accent-red: #E53935;
+  --accent-red-hover: #D32F2F;
+  --accent-red-subtle: rgba(229, 57, 53, 0.15);
+  --destructive-bg: #FF4545;
+  --destructive-hover: #E53935;
+  --destructive-text: #FFFFFF;
+
+  /* Buttons */
+  --btn-primary-bg: #FFFFFF;
+  --btn-primary-text: #000000;
+  --btn-primary-hover: #E5E5E5;
+
+  --btn-secondary-bg: #141414;
+  --btn-secondary-text: #FFFFFF;
+  --btn-secondary-border: #292929;
+  --btn-secondary-hover: #1A1A1A;
+
+  /* Inputs & Forms */
+  --input-bg: #0A0A0A;
+  --input-text: #FFFFFF;
+  --input-placeholder: #737373;
+  --input-border: #292929;
+  --input-focus-border: #FFFFFF;
+
+  /* Messages & Composer */
+  --msg-user-bg: #141414;
+  --msg-user-text: #FFFFFF;
+  --msg-user-border: #292929;
+  --msg-assistant-bg: #0A0A0A;
+  --msg-assistant-text: #FFFFFF;
+  --msg-assistant-border: #292929;
+
+  /* Modals & Overlays */
+  --modal-overlay: rgba(0, 0, 0, 0.85);
+  --modal-bg: #0A0A0A;
+  --modal-border: #292929;
+
+  /* Sidebar Tokens */
+  --sidebar-bg: #000000;
+  --sidebar-text: #FFFFFF;
+  --sidebar-text-muted: #B3B3B3;
+  --sidebar-border: #292929;
+  --sidebar-hover: #1A1A1A;
+  --sidebar-active: #222222;
+  --sidebar-btn-bg: #FFFFFF;
+  --sidebar-btn-text: #000000;
+  --sidebar-btn-hover: #E5E5E5;
+
+  /* Status Badges */
+  --status-active-bg: rgba(255, 255, 255, 0.1);
+  --status-active-text: #FFFFFF;
+  --status-urgent-bg: rgba(229, 57, 53, 0.2);
+  --status-urgent-text: #FF6B6B;
+
+  /* Backward Compatibility Aliases */
+  --ivory: var(--bg-app);
+  --surface: var(--bg-card);
+  --charcoal: var(--text-primary);
+  --slate: var(--text-secondary);
+  --bronze: var(--text-primary);
+  --green: #4ade80;
+  --red: var(--accent-red);
+  --line: var(--border);
+}
+
+/* ==========================================================================
+   LIGHT THEME (White #FFFFFF, dark sidebar #111111, black text, restrained red)
+   ========================================================================== */
+:root[data-theme="light"] {
+  /* Canvas & Layout */
+  --bg-app: #FFFFFF;
+  --bg-main: #FFFFFF;
+  --bg-sidebar: #111111;
+  --bg-card: #FFFFFF;
+  --bg-secondary: #F4F4F4;
+  --bg-hover: #F1F1F1;
+  --bg-active: #E8E8E8;
+
+  /* Typography */
+  --text-primary: #111111;
+  --text-secondary: #777777;
+  --text-muted: #8E8E93;
+  --text-inverse: #FFFFFF;
+
+  /* Borders & Dividers */
+  --border: #E0E0E0;
+  --border-subtle: #EEEEEE;
+  --border-focus: #111111;
+
+  /* Accent Red (Restrained) */
+  --accent-red: #C62828;
+  --accent-red-hover: #B71C1C;
+  --accent-red-subtle: rgba(198, 40, 40, 0.08);
+  --destructive-bg: #C62828;
+  --destructive-hover: #B71C1C;
+  --destructive-text: #FFFFFF;
+
+  /* Buttons */
+  --btn-primary-bg: #111111;
+  --btn-primary-text: #FFFFFF;
+  --btn-primary-hover: #262626;
+
+  --btn-secondary-bg: #F4F4F4;
+  --btn-secondary-text: #111111;
+  --btn-secondary-border: #E0E0E0;
+  --btn-secondary-hover: #E8E8E8;
+
+  /* Inputs & Forms */
+  --input-bg: #FFFFFF;
+  --input-text: #111111;
+  --input-placeholder: #8E8E93;
+  --input-border: #E0E0E0;
+  --input-focus-border: #111111;
+
+  /* Messages & Composer */
+  --msg-user-bg: #F4F4F4;
+  --msg-user-text: #111111;
+  --msg-user-border: #E0E0E0;
+  --msg-assistant-bg: #FFFFFF;
+  --msg-assistant-text: #111111;
+  --msg-assistant-border: #E0E0E0;
+
+  /* Modals & Overlays */
+  --modal-overlay: rgba(0, 0, 0, 0.6);
+  --modal-bg: #FFFFFF;
+  --modal-border: #E0E0E0;
+
+  /* Sidebar Tokens (Light theme has an institutional #111111 sidebar) */
+  --sidebar-bg: #111111;
+  --sidebar-text: #FFFFFF;
+  --sidebar-text-muted: #8E8E93;
+  --sidebar-border: #222222;
+  --sidebar-hover: #1C1C1E;
+  --sidebar-active: #2C2C2E;
+  --sidebar-btn-bg: #FFFFFF;
+  --sidebar-btn-text: #111111;
+  --sidebar-btn-hover: #E5E5E5;
+
+  /* Status Badges */
+  --status-active-bg: #F4F4F4;
+  --status-active-text: #111111;
+  --status-urgent-bg: #FFEBEE;
+  --status-urgent-text: #C62828;
+
+  /* Backward Compatibility Aliases */
+  --ivory: var(--bg-app);
+  --surface: var(--bg-card);
+  --charcoal: var(--text-primary);
+  --slate: var(--text-secondary);
+  --bronze: var(--text-primary);
+  --green: #2e7d32;
+  --red: var(--accent-red);
+  --line: var(--border);
+}
+
+/* System Preference Fallback */
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] {
+    --bg-app: #FFFFFF;
+    --bg-main: #FFFFFF;
+    --bg-sidebar: #111111;
+    --bg-card: #FFFFFF;
+    --bg-secondary: #F4F4F4;
+    --bg-hover: #F1F1F1;
+    --bg-active: #E8E8E8;
+    --text-primary: #111111;
+    --text-secondary: #777777;
+    --text-muted: #8E8E93;
+    --text-inverse: #FFFFFF;
+    --border: #E0E0E0;
+    --border-subtle: #EEEEEE;
+    --border-focus: #111111;
+    --accent-red: #C62828;
+    --accent-red-hover: #B71C1C;
+    --accent-red-subtle: rgba(198, 40, 40, 0.08);
+    --destructive-bg: #C62828;
+    --destructive-hover: #B71C1C;
+    --destructive-text: #FFFFFF;
+    --btn-primary-bg: #111111;
+    --btn-primary-text: #FFFFFF;
+    --btn-primary-hover: #262626;
+    --btn-secondary-bg: #F4F4F4;
+    --btn-secondary-text: #111111;
+    --btn-secondary-border: #E0E0E0;
+    --btn-secondary-hover: #E8E8E8;
+    --input-bg: #FFFFFF;
+    --input-text: #111111;
+    --input-placeholder: #8E8E93;
+    --input-border: #E0E0E0;
+    --input-focus-border: #111111;
+    --msg-user-bg: #F4F4F4;
+    --msg-user-text: #111111;
+    --msg-user-border: #E0E0E0;
+    --msg-assistant-bg: #FFFFFF;
+    --msg-assistant-text: #111111;
+    --msg-assistant-border: #E0E0E0;
+    --modal-overlay: rgba(0, 0, 0, 0.6);
+    --modal-bg: #FFFFFF;
+    --modal-border: #E0E0E0;
+    --sidebar-bg: #111111;
+    --sidebar-text: #FFFFFF;
+    --sidebar-text-muted: #8E8E93;
+    --sidebar-border: #222222;
+    --sidebar-hover: #1C1C1E;
+    --sidebar-active: #2C2C2E;
+    --sidebar-btn-bg: #FFFFFF;
+    --sidebar-btn-text: #111111;
+    --sidebar-btn-hover: #E5E5E5;
+    --status-active-bg: #F4F4F4;
+    --status-active-text: #111111;
+    --status-urgent-bg: #FFEBEE;
+    --status-urgent-text: #C62828;
+    --ivory: var(--bg-app);
+    --surface: var(--bg-card);
+    --charcoal: var(--text-primary);
+    --slate: var(--text-secondary);
+    --bronze: var(--text-primary);
+    --green: #2e7d32;
+    --red: var(--accent-red);
+    --line: var(--border);
+  }
 }
