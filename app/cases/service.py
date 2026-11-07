@@ -1,12 +1,23 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+from fastapi import HTTPException
 from app.cases.schemas import CaseCreate, CaseUpdate
 from app.database import InMemoryDatabase, utc_now
 from app.identity.models import Employee
 from app.repositories.postgres import PostgresDatabase
+
+
+def _is_valid_uuid(val: str | None) -> bool:
+    if not val:
+        return False
+    try:
+        UUID(str(val))
+        return True
+    except (ValueError, TypeError, AttributeError):
+        return False
 
 
 class CaseService:
@@ -19,11 +30,13 @@ class CaseService:
 
     def create(self, employee: Employee, payload: CaseCreate) -> dict:
         # Validate that employee has access to this section
-        permitted = employee.permitted_sections()
-        section = payload.section.strip()
-        if section not in permitted and permitted:
+        permitted = employee.permitted_sections() or set()
+        section = payload.section.strip() if payload.section else ""
+        if (not section or section not in permitted) and permitted:
             # Fall back to primary section if invalid
-            section = employee.primary_section or permitted[0]
+            section = employee.primary_section or next(iter(permitted), "Administration")
+        if not section:
+            section = employee.primary_section or "Administration"
 
         now = utc_now()
         if isinstance(self.database, PostgresDatabase):
@@ -51,6 +64,8 @@ class CaseService:
                         employee.employee_id,
                     ),
                 ).fetchone()
+            if not row:
+                raise HTTPException(status_code=400, detail="Employee not found or unauthorized to create case")
             return {
                 "id": str(row[0]),
                 "owner_id": employee.employee_id,
@@ -179,6 +194,8 @@ class CaseService:
         return results
 
     def get(self, employee: Employee, case_id: str) -> dict | None:
+        if not _is_valid_uuid(case_id):
+            return None
         if isinstance(self.database, PostgresDatabase):
             with self.database.transaction(employee.employee_id) as connection:
                 row = connection.execute(
@@ -233,6 +250,8 @@ class CaseService:
         return item
 
     def update(self, employee: Employee, case_id: str, payload: CaseUpdate) -> dict | None:
+        if not _is_valid_uuid(case_id):
+            return None
         case = self.get(employee, case_id)
         if not case:
             return None
@@ -314,6 +333,8 @@ class CaseService:
         return self.update(employee, case_id, CaseUpdate(is_archived=is_archived, status=status))
 
     def delete(self, employee: Employee, case_id: str) -> dict | None:
+        if not _is_valid_uuid(case_id):
+            return None
         case = self.get(employee, case_id)
         if not case:
             return None
@@ -359,6 +380,8 @@ class CaseService:
         return target
 
     def touch_activity(self, employee: Employee, case_id: str) -> None:
+        if not _is_valid_uuid(case_id):
+            return
         if isinstance(self.database, PostgresDatabase):
             with self.database.transaction(employee.employee_id) as connection:
                 connection.execute(

@@ -92,12 +92,15 @@ function initThemeSwitcher() {
 async function api(path, options = {}) {
   const response = await fetch(path, { credentials: "same-origin", ...options });
   if (!response.ok) {
-    let msg = "Request failed";
+    let msg = `HTTP ${response.status}`;
     try {
       const err = await response.json();
-      msg = err.detail || err.message || msg;
+      msg = (typeof err.detail === "string" ? err.detail : (err.message || JSON.stringify(err.detail))) || msg;
     } catch {
-      msg = `HTTP ${response.status}`;
+      try {
+        const text = await response.text();
+        if (text) msg = text.slice(0, 150);
+      } catch {}
     }
     throw new Error(msg);
   }
@@ -851,6 +854,29 @@ $("case-context-menu").addEventListener("click", async (e) => {
 
 /* ------------------- MODALS ------------------- */
 // Case Create / Edit Modal
+function ensureSectionOptions(selectedSection) {
+  const secSelect = $("case-form-section");
+  if (!secSelect) return;
+  const sections = (state.profile?.permitted_sections && state.profile.permitted_sections.length)
+    ? state.profile.permitted_sections
+    : [state.profile?.primary_section || selectedSection || "Administration"];
+  
+  const optionsList = Array.from(new Set([...sections, ...(selectedSection ? [selectedSection] : [])])).filter(Boolean);
+  secSelect.replaceChildren(
+    ...optionsList.map((sec) => {
+      const opt = document.createElement("option");
+      opt.value = sec;
+      opt.textContent = sec;
+      return opt;
+    })
+  );
+  if (selectedSection && optionsList.includes(selectedSection)) {
+    secSelect.value = selectedSection;
+  } else if (secSelect.options.length > 0) {
+    secSelect.selectedIndex = 0;
+  }
+}
+
 function openNewCaseModal() {
   $("case-modal-title").textContent = "Create New Case";
   $("case-modal-submit").innerHTML = '<i data-lucide="check" class="lucide-sm"></i> Create Case';
@@ -861,6 +887,7 @@ function openNewCaseModal() {
   $("case-form-desc").value = "";
   $("case-modal-form").dataset.mode = "create";
   $("case-modal-form").dataset.caseId = "";
+  ensureSectionOptions(state.profile?.primary_section || state.profile?.permitted_sections?.[0]);
   $("case-modal").classList.remove("hidden");
   $("case-form-name").focus();
   refreshIcons($("case-modal"));
@@ -870,7 +897,7 @@ function openEditCaseModal(cs) {
   $("case-modal-title").textContent = "Edit Case";
   $("case-modal-submit").innerHTML = '<i data-lucide="check" class="lucide-sm"></i> Save Changes';
   $("case-form-name").value = cs.name;
-  $("case-form-section").value = cs.section;
+  ensureSectionOptions(cs.section);
   $("case-form-category").value = cs.category || "";
   $("case-form-ref").value = cs.reference_number || "";
   $("case-form-priority").value = cs.priority || "medium";
@@ -889,9 +916,11 @@ $("case-modal-form").onsubmit = async (e) => {
   e.preventDefault();
   const mode = $("case-modal-form").dataset.mode;
   const caseId = $("case-modal-form").dataset.caseId;
+  const rawSection = $("case-form-section").value;
+  const resolvedSection = rawSection || state.profile?.primary_section || state.profile?.permitted_sections?.[0] || "Administration";
   const payload = {
     name: $("case-form-name").value.trim(),
-    section: $("case-form-section").value,
+    section: resolvedSection,
     category: $("case-form-category").value.trim(),
     reference_number: $("case-form-ref").value.trim() || null,
     priority: $("case-form-priority").value,
