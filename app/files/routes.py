@@ -9,18 +9,23 @@ router = APIRouter(prefix="/files", tags=["files"])
 
 
 @router.get("")
-def list_files(request: Request, employee: Employee = Depends(get_current_employee)) -> list[dict]:
-    return request.app.state.file_service.list(employee)
+def list_files(
+    request: Request,
+    employee: Employee = Depends(get_current_employee),
+    case_id: str | None = None,
+) -> list[dict]:
+    return request.app.state.file_service.list(employee, case_id=case_id)
 
 
 @router.post("")
 async def upload_file(
     request: Request,
     upload: UploadFile = File(...),
+    case_id: str | None = None,
     employee: Employee = Depends(get_current_employee),
 ) -> dict:
     try:
-        return await request.app.state.file_service.save(employee, upload)
+        return await request.app.state.file_service.save(employee, upload, case_id=case_id)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 

@@ -19,6 +19,9 @@ from app.errors import (
 )
 from app.identity.routes import router as identity_router
 from app.logging import configure_logging
+from app.cases.routes import router as cases_router
+from app.cases.service import CaseService
+from app.search.routes import router as search_router
 from app.conversations.routes import router as conversations_router
 from app.conversations.service import ConversationService
 from app.files.routes import router as files_router
@@ -84,14 +87,17 @@ def create_app(database=None, clock: Clock | None = None, provider: ChatProvider
         )
     else:
         app.state.provider = MockProvider()
+    app.state.case_service = CaseService(database)
     app.state.conversation_service = ConversationService(database)
     app.state.file_service = FileService(database, Path("storage"))
     app.add_exception_handler(AuthenticationError, authentication_error_handler)
     app.add_exception_handler(AuthorizationError, authorization_error_handler)
     app.include_router(auth_router, prefix="/auth")
     app.include_router(identity_router)
+    app.include_router(cases_router)
     app.include_router(conversations_router)
     app.include_router(files_router)
+    app.include_router(search_router)
     app.mount("/static", StaticFiles(directory="app/frontend"), name="static")
     app.mount("/", StaticFiles(directory="app/frontend", html=True), name="frontend")
     return app

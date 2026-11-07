@@ -17,9 +17,30 @@ class Orchestrator:
         history: list[dict[str, str]],
         instruction: str,
         attached_files: list[dict[str, Any]] | None = None,
+        case_context: dict[str, Any] | None = None,
     ) -> list[dict[str, str]]:
         today = date.today().isoformat()
         sections = sorted(employee.permitted_sections(date.today()))
+
+        case_snippet = ""
+        if case_context:
+            case_name = case_context.get("name", "N/A")
+            sec = case_context.get("section", "N/A")
+            cat = case_context.get("category", "")
+            desc = case_context.get("description", "")
+            ref = case_context.get("reference_number")
+            related = case_context.get("related_conversations", [])
+            related_str = f"\n- Other Conversations in this Case: {', '.join(related)}" if related else ""
+            case_snippet = (
+                f"\nACTIVE CASE WORKSPACE CONTEXT:\n"
+                f"- Case Name: {case_name}\n"
+                f"- Case Section: {sec}\n"
+                f"- Case Category: {cat or 'General'}\n"
+                f"- Description: {desc or 'None'}\n"
+                f"- Case Reference: {ref or 'None'}"
+                f"{related_str}\n"
+                "You have access to the above case workspace resources. Use them to maintain workflow continuity.\n"
+            )
 
         system_prompt = (
             "You are CourtFlow AI, an intelligent, permission-aware judicial workflow assistant "
@@ -30,7 +51,8 @@ class Orchestrator:
             f"- Designation: {employee.designation}\n"
             f"- Court Unit: {employee.court_unit}\n"
             f"- Permitted Sections: {', '.join(sections) if sections else 'None'}\n"
-            f"- Current Date: {today}\n\n"
+            f"- Current Date: {today}\n"
+            f"{case_snippet}\n"
             "OPERATIONAL GUIDELINES & INVARIANTS:\n"
             "1. DRAFT-ONLY AUTONOMY: You prepare working drafts and analyses. Consequential actions "
             "(approval, formal sanction, official signing, record modification) strictly require authorized human review.\n"

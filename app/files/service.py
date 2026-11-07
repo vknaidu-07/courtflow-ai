@@ -27,7 +27,12 @@ class FileService:
         self.storage_root = storage_root
         self.storage_root.mkdir(parents=True, exist_ok=True)
 
-    async def save(self, employee: Employee, upload: UploadFile) -> dict:
+    async def save(
+        self,
+        employee: Employee,
+        upload: UploadFile,
+        case_id: str | None = None,
+    ) -> dict:
         filename = safe_filename(upload.filename or "upload")
         extension = Path(filename).suffix.lower()
         if extension not in ALLOWED_EXTENSIONS:
@@ -66,6 +71,7 @@ class FileService:
             "created_at": utc_now(),
             "synthetic": True,
             "extracted_text": extracted_text[:100_000],
+            "case_id": case_id,
         }
         if isinstance(self.database, PostgresDatabase):
             with self.database.transaction(employee.employee_id) as connection:
@@ -73,8 +79,8 @@ class FileService:
                     """
                     INSERT INTO files
                         (owner_employee_id, section, storage_backend, storage_path,
-                         original_filename, content_type, size_bytes, sha256, synthetic)
-                    SELECT e.id, %s, 'local', %s, %s, %s, %s, %s, true
+                         original_filename, content_type, size_bytes, sha256, synthetic, case_id)
+                    SELECT e.id, %s, 'local', %s, %s, %s, %s, %s, true, %s
                     FROM employees e
                     WHERE e.employee_id = %s
                     RETURNING id, created_at
@@ -82,7 +88,7 @@ class FileService:
                     (
                         employee.primary_section, storage_name, filename,
                         record["content_type"], len(content), record["sha256"],
-                        employee.employee_id,
+                        case_id, employee.employee_id,
                     ),
                 ).fetchone()
                 file_uuid = row[0]
@@ -100,29 +106,33 @@ class FileService:
         self.files.append(record)
         return record
 
-    def list(self, employee: Employee) -> list[dict]:
+    def list(self, employee: Employee, case_id: str | None = None) -> list[dict]:
         if isinstance(self.database, PostgresDatabase):
             with self.database.transaction(employee.employee_id) as connection:
                 rows = connection.execute(
                     """
                     SELECT f.id, f.original_filename, f.storage_path, f.size_bytes,
                            f.sha256, f.content_type, f.section, f.classification,
-                           f.created_at
+                           f.created_at, f.case_id
                     FROM files f
                     JOIN employees e ON e.id = f.owner_employee_id
                     WHERE e.employee_id = %s
+                      AND (%s IS NULL OR f.case_id = %s::uuid)
                     ORDER BY f.created_at DESC
                     """,
-                    (employee.employee_id,),
+                    (employee.employee_id, case_id, case_id),
                 ).fetchall()
             return [
                 {"id": str(row[0]), "owner_id": employee.employee_id, "filename": row[1],
                  "storage_name": row[2], "size": row[3], "sha256": row[4],
                  "content_type": row[5], "section": row[6], "classification": row[7],
-                 "created_at": row[8], "synthetic": False}
+                 "created_at": row[8], "case_id": str(row[9]) if row[9] else None, "synthetic": False}
                 for row in rows
             ]
-        return [item for item in self.files if item["owner_id"] == employee.employee_id]
+        return [
+            item for item in self.files
+            if item["owner_id"] == employee.employee_id and (case_id is None or item.get("case_id") == case_id)
+        ]
 
     def owned(self, employee: Employee, file_id: str) -> dict | None:
         if isinstance(self.database, PostgresDatabase):

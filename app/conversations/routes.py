@@ -1,15 +1,23 @@
+from __future__ import annotations
+
 import json
 import re
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from app.agent.orchestrator import Orchestrator
 from app.agent.title_generator import TitleGenerator
 from app.auth.routes import get_current_employee
+from app.conversations.schemas import (
+    ConversationCreate,
+    ConversationUpdate,
+    MessageCreate,
+    MoveConversation,
+    PinConversation,
+)
 from app.errors import AuthorizationError
 from app.identity.models import Employee
-from app.conversations.schemas import ConversationCreate, ConversationUpdate, MessageCreate
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
@@ -28,17 +36,53 @@ def _conversation(request: Request, employee: Employee, conversation_id: str) ->
 
 
 @router.get("")
-def list_conversations(request: Request, employee: Employee = Depends(get_current_employee), q: str = "") -> list[dict]:
-    return request.app.state.conversation_service.list(employee, q)
+def list_conversations(
+    request: Request,
+    employee: Employee = Depends(get_current_employee),
+    q: str = "",
+    case_id: str | None = None,
+    unassigned_only: bool = False,
+    include_archived: bool = False,
+    pinned_only: bool = False,
+) -> list[dict]:
+    return request.app.state.conversation_service.list(
+        employee,
+        query=q,
+        case_id=case_id,
+        unassigned_only=unassigned_only,
+        include_archived=include_archived,
+        pinned_only=pinned_only,
+    )
 
 
 @router.post("")
-def create_conversation(payload: ConversationCreate, request: Request, employee: Employee = Depends(get_current_employee)) -> dict:
-    return request.app.state.conversation_service.create(employee, payload.title)
+def create_conversation(
+    payload: ConversationCreate,
+    request: Request,
+    employee: Employee = Depends(get_current_employee),
+) -> dict:
+    if payload.case_id and hasattr(request.app.state, "case_service"):
+        case = request.app.state.case_service.get(employee, payload.case_id)
+        if not case:
+            raise HTTPException(status_code=404, detail="Case not found or access denied")
+    return request.app.state.conversation_service.create(employee, payload.title, payload.case_id)
+
+
+@router.get("/{conversation_id}")
+def get_conversation(
+    conversation_id: str,
+    request: Request,
+    employee: Employee = Depends(get_current_employee),
+) -> dict:
+    return _conversation(request, employee, conversation_id)
 
 
 @router.get("/{conversation_id}/messages")
-def get_messages(conversation_id: str, request: Request, employee: Employee = Depends(get_current_employee)) -> list[dict]:
+def get_messages(
+    conversation_id: str,
+    request: Request,
+    employee: Employee = Depends(get_current_employee),
+) -> list[dict]:
     _conversation(request, employee, conversation_id)
     return request.app.state.conversation_service.history(employee, conversation_id)
 
@@ -51,16 +95,116 @@ def update_conversation(
     employee: Employee = Depends(get_current_employee),
 ) -> dict:
     _conversation(request, employee, conversation_id)
-    updated = request.app.state.conversation_service.update_title(
-        employee,
-        conversation_id,
-        payload.title,
-        status="manual",
-        source="manual",
-    )
-    if not updated:
+    if payload.title is not None:
+        updated = request.app.state.conversation_service.update_title(
+            employee,
+            conversation_id,
+            payload.title,
+            status="manual",
+            source="manual",
+        )
+        if not updated:
+            raise AuthorizationError
+    if payload.case_id is not None:
+        if payload.case_id != "" and hasattr(request.app.state, "case_service"):
+            case = request.app.state.case_service.get(employee, payload.case_id)
+            if not case:
+                raise HTTPException(status_code=404, detail="Case not found or access denied")
+        target_case = payload.case_id if payload.case_id != "" else None
+        request.app.state.conversation_service.move(employee, conversation_id, target_case)
+    if payload.is_pinned is not None:
+        request.app.state.conversation_service.pin(employee, conversation_id, payload.is_pinned)
+    if payload.is_archived is not None:
+        request.app.state.conversation_service.archive(employee, conversation_id, payload.is_archived)
+
+    final = request.app.state.conversation_service.owned(employee, conversation_id)
+    if not final:
         raise AuthorizationError
+    return final
+
+
+@router.post("/{conversation_id}/move")
+def move_conversation(
+    conversation_id: str,
+    payload: MoveConversation,
+    request: Request,
+    employee: Employee = Depends(get_current_employee),
+) -> dict:
+    _conversation(request, employee, conversation_id)
+    if payload.case_id and hasattr(request.app.state, "case_service"):
+        case = request.app.state.case_service.get(employee, payload.case_id)
+        if not case:
+            raise HTTPException(status_code=404, detail="Target Case not found or unauthorized")
+    updated = request.app.state.conversation_service.move(employee, conversation_id, payload.case_id)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Conversation not found")
     return updated
+
+
+@router.post("/{conversation_id}/pin")
+def pin_conversation(
+    conversation_id: str,
+    payload: PinConversation,
+    request: Request,
+    employee: Employee = Depends(get_current_employee),
+) -> dict:
+    _conversation(request, employee, conversation_id)
+    updated = request.app.state.conversation_service.pin(employee, conversation_id, payload.is_pinned)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return updated
+
+
+@router.post("/{conversation_id}/unpin")
+def unpin_conversation(
+    conversation_id: str,
+    request: Request,
+    employee: Employee = Depends(get_current_employee),
+) -> dict:
+    _conversation(request, employee, conversation_id)
+    updated = request.app.state.conversation_service.pin(employee, conversation_id, False)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return updated
+
+
+@router.post("/{conversation_id}/archive")
+def archive_conversation(
+    conversation_id: str,
+    request: Request,
+    employee: Employee = Depends(get_current_employee),
+) -> dict:
+    _conversation(request, employee, conversation_id)
+    updated = request.app.state.conversation_service.archive(employee, conversation_id, True)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return updated
+
+
+@router.post("/{conversation_id}/restore")
+def restore_conversation(
+    conversation_id: str,
+    request: Request,
+    employee: Employee = Depends(get_current_employee),
+) -> dict:
+    _conversation(request, employee, conversation_id)
+    updated = request.app.state.conversation_service.archive(employee, conversation_id, False)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return updated
+
+
+@router.delete("/{conversation_id}")
+def delete_conversation(
+    conversation_id: str,
+    request: Request,
+    employee: Employee = Depends(get_current_employee),
+) -> dict:
+    _conversation(request, employee, conversation_id)
+    deleted = request.app.state.conversation_service.delete(employee, conversation_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return {"message": "Conversation deleted successfully", "id": conversation_id}
 
 
 @router.post("/{conversation_id}/messages")
@@ -108,6 +252,21 @@ async def send_message(
                     {"decision": "deny", "resource_id": file_id, "reason": decision.reason},
                 )
 
+    # Extract Case context if conversation is inside a Case
+    case_context = None
+    if conversation.get("case_id") and hasattr(request.app.state, "case_service"):
+        cs = request.app.state.case_service.get(employee, conversation["case_id"])
+        if cs:
+            other_convs = service.list(employee, case_id=conversation["case_id"])
+            case_context = {
+                "name": cs.get("name"),
+                "section": cs.get("section"),
+                "category": cs.get("category"),
+                "description": cs.get("description"),
+                "reference_number": cs.get("reference_number"),
+                "related_conversations": [c["title"] for c in other_convs if c["id"] != conversation_id],
+            }
+
     needs_title = (
         conversation.get("title_source") != "manual"
         and (
@@ -139,7 +298,7 @@ async def send_message(
         parts: list[str] = []
         async for chunk in request.app.state.provider.stream_chat(
             orchestrator.build_messages(
-                employee, messages[:-1], payload.content, attached_files
+                employee, messages[:-1], payload.content, attached_files, case_context=case_context
             )
         ):
             parts.append(chunk)

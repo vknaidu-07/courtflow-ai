@@ -27,7 +27,9 @@ class Employee:
     roles: list[str] = field(default_factory=list)
     status: str = "active"
 
-    def permitted_sections(self, when: date) -> set[str]:
+    def permitted_sections(self, when: date | None = None) -> set[str]:
+        if when is None:
+            when = date.today()
         sections = {self.primary_section}
         sections.update(a.section for a in self.assignments if a.active_on(when))
         return sections

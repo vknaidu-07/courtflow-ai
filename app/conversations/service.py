@@ -18,35 +18,73 @@ class ConversationService:
         self.conversations = database.collection("conversations")
         self.messages = database.collection("messages")
 
-    def create(self, employee: Employee, title: str = "New conversation") -> dict:
+    def create(
+        self,
+        employee: Employee,
+        title: str = "New conversation",
+        case_id: str | None = None,
+    ) -> dict:
+        now = utc_now()
         if isinstance(self.database, PostgresDatabase):
             with self.database.transaction(employee.employee_id) as connection:
                 row = connection.execute(
                     """
-                    INSERT INTO conversations (owner_employee_id, title)
-                    SELECT id, %s FROM employees WHERE employee_id = %s
+                    INSERT INTO conversations
+                        (owner_employee_id, title, case_id, is_pinned, is_archived,
+                         is_deleted, created_at, updated_at, title_status, title_source)
+                    SELECT id, %s, %s, false, false, false, now(), now(), 'pending', 'initial'
+                    FROM employees WHERE employee_id = %s
                     RETURNING id, title, archived, created_at, updated_at,
-                              title_status, title_source, title_generated_at
+                              title_status, title_source, title_generated_at,
+                              case_id, is_pinned, is_archived, is_deleted
                     """,
-                    (title[:120], employee.employee_id),
+                    (title[:120], case_id, employee.employee_id),
                 ).fetchone()
+                # Update case activity if case_id present
+                if case_id:
+                    connection.execute(
+                        "UPDATE cases SET last_activity_at = now(), updated_at = now() WHERE id = %s",
+                        (case_id,),
+                    )
             return {
-                "id": str(row[0]), "owner_id": employee.employee_id, "title": row[1],
-                "archived": row[2], "created_at": row[3], "updated_at": row[4],
-                "title_status": row[5], "title_source": row[6], "title_generated_at": row[7],
+                "id": str(row[0]),
+                "owner_id": employee.employee_id,
+                "title": row[1],
+                "archived": row[2],
+                "created_at": row[3],
+                "updated_at": row[4],
+                "title_status": row[5],
+                "title_source": row[6],
+                "title_generated_at": row[7],
+                "case_id": str(row[8]) if row[8] else None,
+                "is_pinned": row[9],
+                "is_archived": row[10],
+                "is_deleted": row[11],
             }
+
         conversation = {
             "id": str(uuid4()),
             "owner_id": employee.employee_id,
             "title": title[:120],
+            "case_id": case_id,
             "archived": False,
+            "is_pinned": False,
+            "is_archived": False,
+            "is_deleted": False,
+            "deleted_at": None,
             "title_status": "pending",
             "title_source": "initial",
             "title_generated_at": None,
-            "created_at": utc_now(),
-            "updated_at": utc_now(),
+            "created_at": now,
+            "updated_at": now,
         }
         self.conversations.append(conversation)
+        if case_id:
+            cases = self.database.collection("cases")
+            for cs in cases:
+                if cs["id"] == case_id:
+                    cs["last_activity_at"] = now
+                    cs["updated_at"] = now
         return conversation
 
     def owned(self, employee: Employee, conversation_id: str) -> dict | None:
@@ -55,56 +93,267 @@ class ConversationService:
                 row = connection.execute(
                     """
                     SELECT c.id, c.title, c.archived, c.created_at, c.updated_at,
-                           c.title_status, c.title_source, c.title_generated_at
+                           c.title_status, c.title_source, c.title_generated_at,
+                           c.case_id, c.is_pinned, c.is_archived, c.is_deleted,
+                           cs.name AS case_name
                     FROM conversations c
                     JOIN employees e ON e.id = c.owner_employee_id
-                    WHERE c.id = %s AND e.employee_id = %s
+                    LEFT JOIN cases cs ON cs.id = c.case_id
+                    WHERE c.id = %s AND e.employee_id = %s AND NOT c.is_deleted
                     """,
                     (conversation_id, employee.employee_id),
                 ).fetchone()
             if row is None:
                 return None
             return {
-                "id": str(row[0]), "owner_id": employee.employee_id, "title": row[1],
-                "archived": row[2], "created_at": row[3], "updated_at": row[4],
-                "title_status": row[5], "title_source": row[6], "title_generated_at": row[7],
+                "id": str(row[0]),
+                "owner_id": employee.employee_id,
+                "title": row[1],
+                "archived": row[2],
+                "created_at": row[3],
+                "updated_at": row[4],
+                "title_status": row[5],
+                "title_source": row[6],
+                "title_generated_at": row[7],
+                "case_id": str(row[8]) if row[8] else None,
+                "is_pinned": row[9],
+                "is_archived": row[10],
+                "is_deleted": row[11],
+                "case_name": row[12],
             }
-        return next(
+
+        conv = next(
             (
                 item for item in self.conversations
-                if item["id"] == conversation_id and item["owner_id"] == employee.employee_id
+                if item["id"] == conversation_id
+                and item["owner_id"] == employee.employee_id
+                and not item.get("is_deleted", False)
             ),
             None,
         )
+        if not conv:
+            return None
+        res = dict(conv)
+        if conv.get("case_id"):
+            cases = self.database.collection("cases")
+            cs = next((c for c in cases if c["id"] == conv["case_id"]), None)
+            res["case_name"] = cs["name"] if cs else None
+        else:
+            res["case_name"] = None
+        return res
 
-    def list(self, employee: Employee, query: str = "") -> list[dict]:
+    def list(
+        self,
+        employee: Employee,
+        query: str = "",
+        case_id: str | None = None,
+        unassigned_only: bool = False,
+        include_archived: bool = False,
+        pinned_only: bool = False,
+    ) -> list[dict]:
+        clean_q = query.strip().lower()
         if isinstance(self.database, PostgresDatabase):
             with self.database.transaction(employee.employee_id) as connection:
-                rows = connection.execute(
-                    """
+                sql = """
                     SELECT c.id, c.title, c.archived, c.created_at, c.updated_at,
-                           c.title_status, c.title_source, c.title_generated_at
+                           c.title_status, c.title_source, c.title_generated_at,
+                           c.case_id, c.is_pinned, c.is_archived, c.is_deleted,
+                           cs.name AS case_name
                     FROM conversations c
                     JOIN employees e ON e.id = c.owner_employee_id
-                    WHERE e.employee_id = %s AND NOT c.archived
-                      AND (%s = '' OR c.title ILIKE %s)
-                    ORDER BY c.updated_at DESC
-                    """,
-                    (employee.employee_id, query, f"%{query}%"),
+                    LEFT JOIN cases cs ON cs.id = c.case_id
+                    WHERE e.employee_id = %s
+                      AND NOT c.is_deleted
+                      AND (%s OR NOT (c.is_archived OR c.archived))
+                      AND (NOT %s OR (c.case_id IS NULL))
+                      AND (%s IS NULL OR c.case_id = %s::uuid)
+                      AND (NOT %s OR c.is_pinned = true)
+                      AND (%s = '' OR (c.title ILIKE %s OR EXISTS (
+                          SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.content ILIKE %s
+                      )))
+                    ORDER BY c.is_pinned DESC, c.updated_at DESC
+                """
+                like_term = f"%{clean_q}%"
+                rows = connection.execute(
+                    sql,
+                    (
+                        employee.employee_id,
+                        include_archived,
+                        unassigned_only,
+                        case_id,
+                        case_id,
+                        pinned_only,
+                        clean_q,
+                        like_term,
+                        like_term,
+                    ),
                 ).fetchall()
             return [
-                {"id": str(row[0]), "owner_id": employee.employee_id, "title": row[1],
-                 "archived": row[2], "created_at": row[3], "updated_at": row[4],
-                 "title_status": row[5], "title_source": row[6], "title_generated_at": row[7]}
+                {
+                    "id": str(row[0]),
+                    "owner_id": employee.employee_id,
+                    "title": row[1],
+                    "archived": row[2],
+                    "created_at": row[3],
+                    "updated_at": row[4],
+                    "title_status": row[5],
+                    "title_source": row[6],
+                    "title_generated_at": row[7],
+                    "case_id": str(row[8]) if row[8] else None,
+                    "is_pinned": row[9],
+                    "is_archived": row[10],
+                    "is_deleted": row[11],
+                    "case_name": row[12],
+                }
                 for row in rows
             ]
-        lowered = query.lower()
-        return [
-            item for item in self.conversations
-            if item["owner_id"] == employee.employee_id
-            and not item["archived"]
-            and (not lowered or lowered in item["title"].lower())
-        ]
+
+        results = []
+        cases = self.database.collection("cases")
+        for item in self.conversations:
+            if item["owner_id"] != employee.employee_id or item.get("is_deleted", False):
+                continue
+            if not include_archived and (item.get("is_archived", False) or item.get("archived", False)):
+                continue
+            if unassigned_only and item.get("case_id"):
+                continue
+            if case_id is not None and item.get("case_id") != case_id:
+                continue
+            if pinned_only and not item.get("is_pinned", False):
+                continue
+            if clean_q:
+                title_matches = clean_q in item.get("title", "").lower()
+                msg_matches = any(
+                    clean_q in m.get("content", "").lower()
+                    for m in self.messages
+                    if m.get("conversation_id") == item["id"]
+                )
+                if not (title_matches or msg_matches):
+                    continue
+
+            conv = dict(item)
+            if conv.get("case_id"):
+                cs = next((c for c in cases if c["id"] == conv["case_id"]), None)
+                conv["case_name"] = cs["name"] if cs else None
+            else:
+                conv["case_name"] = None
+            results.append(conv)
+
+        results.sort(key=lambda x: (not x.get("is_pinned", False), str(x.get("updated_at", ""))), reverse=True)
+        return results
+
+    def move(self, employee: Employee, conversation_id: str, case_id: str | None) -> dict | None:
+        now = utc_now()
+        if isinstance(self.database, PostgresDatabase):
+            with self.database.transaction(employee.employee_id) as connection:
+                connection.execute(
+                    """
+                    UPDATE conversations c
+                    SET case_id = %s, updated_at = now()
+                    FROM employees e
+                    WHERE c.id = %s AND c.owner_employee_id = e.id AND e.employee_id = %s
+                    """,
+                    (case_id, conversation_id, employee.employee_id),
+                )
+                if case_id:
+                    connection.execute(
+                        "UPDATE cases SET last_activity_at = now(), updated_at = now() WHERE id = %s",
+                        (case_id,),
+                    )
+            return self.owned(employee, conversation_id)
+
+        conv = next(
+            (c for c in self.conversations if c["id"] == conversation_id and c["owner_id"] == employee.employee_id),
+            None,
+        )
+        if not conv:
+            return None
+        conv["case_id"] = case_id
+        conv["updated_at"] = now
+        if case_id:
+            cases = self.database.collection("cases")
+            for cs in cases:
+                if cs["id"] == case_id:
+                    cs["last_activity_at"] = now
+                    cs["updated_at"] = now
+        return self.owned(employee, conversation_id)
+
+    def pin(self, employee: Employee, conversation_id: str, is_pinned: bool) -> dict | None:
+        now = utc_now()
+        if isinstance(self.database, PostgresDatabase):
+            with self.database.transaction(employee.employee_id) as connection:
+                connection.execute(
+                    """
+                    UPDATE conversations c
+                    SET is_pinned = %s, updated_at = now()
+                    FROM employees e
+                    WHERE c.id = %s AND c.owner_employee_id = e.id AND e.employee_id = %s
+                    """,
+                    (is_pinned, conversation_id, employee.employee_id),
+                )
+            return self.owned(employee, conversation_id)
+
+        conv = next(
+            (c for c in self.conversations if c["id"] == conversation_id and c["owner_id"] == employee.employee_id),
+            None,
+        )
+        if not conv:
+            return None
+        conv["is_pinned"] = is_pinned
+        conv["updated_at"] = now
+        return self.owned(employee, conversation_id)
+
+    def archive(self, employee: Employee, conversation_id: str, is_archived: bool) -> dict | None:
+        now = utc_now()
+        if isinstance(self.database, PostgresDatabase):
+            with self.database.transaction(employee.employee_id) as connection:
+                connection.execute(
+                    """
+                    UPDATE conversations c
+                    SET is_archived = %s, archived = %s, updated_at = now()
+                    FROM employees e
+                    WHERE c.id = %s AND c.owner_employee_id = e.id AND e.employee_id = %s
+                    """,
+                    (is_archived, is_archived, conversation_id, employee.employee_id),
+                )
+            return self.owned(employee, conversation_id)
+
+        conv = next(
+            (c for c in self.conversations if c["id"] == conversation_id and c["owner_id"] == employee.employee_id),
+            None,
+        )
+        if not conv:
+            return None
+        conv["is_archived"] = is_archived
+        conv["archived"] = is_archived
+        conv["updated_at"] = now
+        return self.owned(employee, conversation_id)
+
+    def delete(self, employee: Employee, conversation_id: str) -> dict | None:
+        now = utc_now()
+        if isinstance(self.database, PostgresDatabase):
+            with self.database.transaction(employee.employee_id) as connection:
+                connection.execute(
+                    """
+                    UPDATE conversations c
+                    SET is_deleted = true, deleted_at = now(), updated_at = now()
+                    FROM employees e
+                    WHERE c.id = %s AND c.owner_employee_id = e.id AND e.employee_id = %s
+                    """,
+                    (conversation_id, employee.employee_id),
+                )
+            return {"id": conversation_id, "is_deleted": True}
+
+        conv = next(
+            (c for c in self.conversations if c["id"] == conversation_id and c["owner_id"] == employee.employee_id),
+            None,
+        )
+        if not conv:
+            return None
+        conv["is_deleted"] = True
+        conv["deleted_at"] = now
+        conv["updated_at"] = now
+        return {"id": conversation_id, "is_deleted": True}
 
     def history(self, employee: Employee, conversation_id: str) -> list[dict]:
         if isinstance(self.database, PostgresDatabase):
@@ -133,6 +382,7 @@ class ConversationService:
         ]
 
     def add_message(self, employee: Employee, conversation_id: str, role: str, content: str) -> dict:
+        now = utc_now()
         if isinstance(self.database, PostgresDatabase):
             with self.database.transaction(employee.employee_id) as connection:
                 row = connection.execute(
@@ -154,7 +404,21 @@ class ConversationService:
                     ),
                 ).fetchone()
                 connection.execute(
-                    "UPDATE conversations SET updated_at = NOW() WHERE id = %s",
+                    """
+                    UPDATE conversations c
+                    SET updated_at = now(), last_message_at = now()
+                    WHERE c.id = %s
+                    """,
+                    (conversation_id,),
+                )
+                # If conversation belongs to a case, touch the case
+                connection.execute(
+                    """
+                    UPDATE cases cs
+                    SET last_activity_at = now(), updated_at = now()
+                    FROM conversations c
+                    WHERE c.id = %s AND cs.id = c.case_id
+                    """,
                     (conversation_id,),
                 )
             return {
@@ -169,12 +433,19 @@ class ConversationService:
             "owner_id": employee.employee_id,
             "role": role,
             "content": content,
-            "created_at": utc_now(),
+            "created_at": now,
         }
         self.messages.append(message)
-        for c in self.conversations:
-            if c["id"] == conversation_id:
-                c["updated_at"] = utc_now()
+        conv = next((c for c in self.conversations if c["id"] == conversation_id), None)
+        if conv:
+            conv["updated_at"] = now
+            conv["last_message_at"] = now
+            if conv.get("case_id"):
+                cases = self.database.collection("cases")
+                for cs in cases:
+                    if cs["id"] == conv["case_id"]:
+                        cs["last_activity_at"] = now
+                        cs["updated_at"] = now
         return message
 
     def update_title(
@@ -204,7 +475,8 @@ class ConversationService:
                       AND e.employee_id = %s
                       AND (c.title_source <> 'manual' OR %s = 'manual')
                     RETURNING c.id, c.title, c.archived, c.created_at, c.updated_at,
-                              c.title_status, c.title_source, c.title_generated_at
+                              c.title_status, c.title_source, c.title_generated_at,
+                              c.case_id, c.is_pinned, c.is_archived, c.is_deleted
                     """,
                     (
                         title_clean,
@@ -221,6 +493,8 @@ class ConversationService:
                 "id": str(row[0]), "owner_id": employee.employee_id, "title": row[1],
                 "archived": row[2], "created_at": row[3], "updated_at": row[4],
                 "title_status": row[5], "title_source": row[6], "title_generated_at": row[7],
+                "case_id": str(row[8]) if row[8] else None,
+                "is_pinned": row[9], "is_archived": row[10], "is_deleted": row[11],
             }
         conv = next(
             (
@@ -232,10 +506,10 @@ class ConversationService:
         if not conv:
             return None
         if conv.get("title_source") == "manual" and source != "manual":
-            return conv
+            return self.owned(employee, conversation_id)
         conv["title"] = title_clean
         conv["title_status"] = status
         conv["title_source"] = source
         conv["title_generated_at"] = utc_now()
         conv["updated_at"] = utc_now()
-        return conv
+        return self.owned(employee, conversation_id)
