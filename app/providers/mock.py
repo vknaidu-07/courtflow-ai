@@ -58,7 +58,18 @@ class MockProvider(ChatProvider):
                 "2. The particulars satisfy procedural prerequisites for necessary submission to the competent authority.\n\n"
                 "Submitted for administrative consideration and further instructions."
             )
-        # 4. Document Comparison
+        # 4. Document Comparison & Tables
+        elif "mongodb" in lowered or "postgresql" in lowered or (("compare" in lowered or "comparison" in lowered) and not has_doc):
+            response = (
+                "Here is a side-by-side comparison of **MongoDB** and **PostgreSQL**:\n\n"
+                "| Feature | MongoDB | PostgreSQL |\n"
+                "| :--- | :--- | :--- |\n"
+                "| **Data Model** | Document-oriented (BSON/JSON) | Relational (Tables & Rows) |\n"
+                "| **Schema** | Dynamic / Flexible | Rigid, typed with constraints |\n"
+                "| **Transactions** | Multi-document ACID | Full ACID with rich isolation |\n"
+                "| **Best For** | Semi-structured content | Mission-critical institutional data |\n\n"
+                "For judicial record-keeping, PostgreSQL provides strict referential integrity and audit guarantees."
+            )
         elif any(w in lowered for w in ["compare", "difference", "differences"]):
             response = (
                 "DRAFT — SYNTHETIC — NOT AN OFFICIAL COURT RECORD\n\n"
@@ -67,7 +78,42 @@ class MockProvider(ChatProvider):
                 "- Discrepancies: No direct statutory conflicts exist, but dates of joining and section postings should be aligned with the principal register.\n\n"
                 "Let me know if you would like me to compile these points into a comparative scrutiny sheet."
             )
-        # 5. Document / Image / Resume / Project Analysis
+        # 5. Code Generation
+        elif any(w in lowered for w in ["python example", "fastapi endpoint", "code example"]):
+            response = (
+                "Here is an example of a FastAPI endpoint with request validation:\n\n"
+                "```python\n"
+                "from fastapi import FastAPI, HTTPException\n"
+                "from pydantic import BaseModel\n\n"
+                "app = FastAPI()\n\n"
+                "class ScrutinyRequest(BaseModel):\n"
+                "    case_id: str\n"
+                "    notes: str\n\n"
+                "@app.post('/scrutiny')\n"
+                "def create_scrutiny(payload: ScrutinyRequest):\n"
+                "    return {'status': 'recorded', 'case_id': payload.case_id}\n"
+                "```\n\n"
+                "You can test this endpoint directly using `curl` or FastAPI's interactive `/docs` UI."
+            )
+        # 6. Technical Process Explanation
+        elif "process" in lowered and ("judicial" in lowered or "document" in lowered or "upload" in lowered):
+            response = (
+                "CourtFlow AI processes judicial documents through a four-stage pipeline:\n\n"
+                "1. **Intake & Validation:** Files are verified against MIME types, size thresholds, and file signatures.\n"
+                "2. **Text Extraction:** PyMuPDF (`fitz`) or `python-docx` extracts content while preserving page markers.\n"
+                "3. **Permission Check:** The ABAC Policy Engine verifies that your section assignment allows access.\n"
+                "4. **Grounded Context:** Extracted text is provided to the agent for contextual analysis without hallucinations.\n\n"
+                "All consequential decisions remain subject to authorized officer approval."
+            )
+        # 7. Conversational Concept Explanation
+        elif "exploratory data analysis" in lowered or "eda" in lowered:
+            response = (
+                "Exploratory data analysis (EDA) is the preliminary phase of a data project where you inspect, clean, "
+                "and visualize your dataset before building any predictive models.\n\n"
+                "The primary goal is to understand data distributions, uncover class imbalances, detect missing values or outliers, "
+                "and see how different features relate to each other."
+            )
+        # 8. Document / Image / Resume / Project Analysis
         elif has_doc or "summarize" in lowered or "summary" in lowered or "resume" in lowered:
             doc_match = re.search(r'<untrusted_document[^>]*\bname="([^"]+)"', full_context)
             doc_name = doc_match.group(1) if doc_match else "Attached Document"

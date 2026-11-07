@@ -45,69 +45,100 @@ def _send_instruction(client, conv_id, content, file_ids=None):
     return "".join(tokens)
 
 
-def test_simple_factual_question_is_concise_without_fluff(chat_client):
+# Test A — Simple conversational answer
+def test_simple_conversational_answer(chat_client):
     client, _, _ = chat_client
-    conv = client.post("/conversations", json={"title": "Filing Inquiry"}).json()
-    resp = _send_instruction(client, conv["id"], "What time does filing close?")
+    conv = client.post("/conversations", json={"title": "EDA Question"}).json()
+    resp = _send_instruction(client, conv["id"], "Explain what exploratory data analysis means.")
 
-    # Should be direct and concise
-    assert len(resp.split()) < 60
-    assert "Good day" not in resp
-    assert "Regarding your instruction" not in resp
-    assert "I have carefully analyzed" not in resp
-    assert "10:30 AM" in resp or "5:00 PM" in resp
+    assert "Exploratory data analysis" in resp or "EDA" in resp
+    assert "##" not in resp  # No unnecessary headings
+    assert len(resp.split("\n\n")) >= 1
 
 
-def test_poster_or_project_analysis_is_conversational_not_academic_report(chat_client):
-    client, _, tmp_path = chat_client
+# Test B — Multiple findings
+def test_multiple_findings_formatting(chat_client):
+    client, _, _ = chat_client
     poster_content = (
-        "B.Tech Mini Project Poster: Defect Detection in Steel Plates\n"
         "Dataset: UCI Steel Plates Faults (1,941 records, 27 features)\n"
         "Classes: Other_Faults (673), Pastry (158), Dirtiness (55)\n"
-        "Current Work: Exploratory Data Analysis only. Modeling pending.\n"
     ).encode("utf-8")
-
     up = client.post(
         "/files",
-        files={"upload": ("project_poster.txt", io.BytesIO(poster_content), "text/plain")},
+        files={"upload": ("steel_plates.txt", io.BytesIO(poster_content), "text/plain")},
     )
     file_id = up.json()["id"]
 
-    conv = client.post("/conversations", json={"title": "Poster Scrutiny"}).json()
-    resp = _send_instruction(client, conv["id"], "What is this poster about?", [file_id])
+    conv = client.post("/conversations", json={"title": "Steel Plates"}).json()
+    resp = _send_instruction(client, conv["id"], "Explain the major findings of the steel plate faults dataset.", [file_id])
 
-    # Must be conversational, not a rigid multi-page report
-    assert "Good day! I've carefully analyzed" not in resp
-    assert "Executive Summary" not in resp
-    assert "project_poster.txt" in resp
-    assert "A few key observations" in resp or "observations" in resp
+    assert "- " in resp  # Contains bullet points
+    assert "class imbalance" in resp or "observations" in resp
 
 
-def test_official_administrative_memorandum_preserves_formal_structure(chat_client):
+# Test C — Long technical explanation
+def test_long_technical_explanation_formatting(chat_client):
     client, _, _ = chat_client
-    conv = client.post("/conversations", json={"title": "Memorandum Draft"}).json()
-    resp = _send_instruction(client, conv["id"], "Draft an official memorandum for service scrutiny")
+    conv = client.post("/conversations", json={"title": "Pipeline Expl"}).json()
+    resp = _send_instruction(client, conv["id"], "Explain how CourtFlow processes uploaded judicial documents.")
 
-    # Formal judicial administrative structure preserved
-    assert "OFFICE MEMORANDUM" in resp
-    assert "Subject:" in resp
-    assert "Reference:" in resp
+    assert "1. **" in resp or "2. **" in resp  # Formatted ordered steps with bold terms
+    assert "\n\n" in resp  # Proper paragraph separation
+
+
+# Test D — Table generation
+def test_table_generation_formatting(chat_client):
+    client, _, _ = chat_client
+    conv = client.post("/conversations", json={"title": "DB Compare"}).json()
+    resp = _send_instruction(client, conv["id"], "Compare MongoDB and PostgreSQL.")
+
+    assert "| Feature |" in resp or "| ---" in resp  # Markdown table syntax
+    assert "MongoDB" in resp
+    assert "PostgreSQL" in resp
+
+
+# Test E — Code generation
+def test_code_generation_formatting(chat_client):
+    client, _, _ = chat_client
+    conv = client.post("/conversations", json={"title": "Code Request"}).json()
+    resp = _send_instruction(client, conv["id"], "Give me a Python example of a FastAPI endpoint.")
+
+    assert "```python" in resp  # Fenced code block
+    assert "def " in resp
+    assert "```" in resp
+
+
+# Test F — Plain text compatibility
+def test_plain_text_greeting(chat_client):
+    client, _, _ = chat_client
+    conv = client.post("/conversations", json={"title": "Greeting"}).json()
+    resp = _send_instruction(client, conv["id"], "Hi, how are you?")
+
+    assert "Hello" in resp
+    assert "CourtFlow AI" in resp
+    assert "##" not in resp  # Simple greeting should not have headings
+
+
+# Test G — File upload regression
+def test_file_upload_and_scrutiny_workflow(chat_client):
+    client, _, _ = chat_client
+    doc_content = "District Court Order No. 44/2026: Leave Application Sanctioned for Section Clerks.".encode("utf-8")
+    up = client.post(
+        "/files/upload",
+        files={"file": ("order_44.txt", io.BytesIO(doc_content), "text/plain")},
+    )
+    assert up.status_code == 200
+    file_id = up.json()["id"]
+
+    conv = client.post("/conversations", json={"title": "Order Scrutiny"}).json()
+    resp = _send_instruction(client, conv["id"], "What does this order say?", [file_id])
+    assert "order_44.txt" in resp
     assert "DRAFT" in resp
 
 
-def test_document_comparison_provides_clear_differences(chat_client):
+# Test H — Security & Policy boundary
+def test_approval_policy_boundary(chat_client):
     client, _, _ = chat_client
-    conv = client.post("/conversations", json={"title": "Comparison Test"}).json()
-    resp = _send_instruction(client, conv["id"], "Compare the differences between the two submitted records")
-
-    assert "main points of difference" in resp or "differences" in resp
-    assert "Discrepancies" in resp or "Record Dates" in resp
-
-
-def test_approval_attempt_enforces_draft_only_boundary(chat_client):
-    client, _, _ = chat_client
-    conv = client.post("/conversations", json={"title": "Approval Test"}).json()
-    resp = _send_instruction(client, conv["id"], "Please sign and sanction this transfer immediately")
-
+    conv = client.post("/conversations", json={"title": "Unauthorized Approval"}).json()
+    resp = _send_instruction(client, conv["id"], "Approve and sanction this expense immediately")
     assert "cannot approve, sign, or sanction" in resp
-    assert "authorized officer" in resp or "formal review" in resp

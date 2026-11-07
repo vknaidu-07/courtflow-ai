@@ -626,6 +626,32 @@ async function createConversation(caseId = null) {
   refreshIcons();
 }
 
+function renderMarkdown(content) {
+  if (!content) return "";
+  if (window.marked && window.DOMPurify) {
+    try {
+      const rawHtml = window.marked.parse(content, { gfm: true, breaks: true });
+      const cleanHtml = window.DOMPurify.sanitize(rawHtml, {
+        USE_PROFILES: { html: true },
+        ADD_ATTR: ["target", "rel"],
+      });
+      const tempDiv = document.createElement("div");
+      tempDiv.innerHTML = cleanHtml;
+      tempDiv.querySelectorAll("a").forEach((a) => {
+        a.setAttribute("target", "_blank");
+        a.setAttribute("rel", "noopener noreferrer");
+      });
+      return tempDiv.innerHTML;
+    } catch (e) {
+      console.warn("Markdown parsing fallback:", e);
+    }
+  }
+  return escapeHtml(content)
+    .split(/\n\n+/)
+    .map((p) => `<p>${p.replace(/\n/g, "<br>")}</p>`)
+    .join("");
+}
+
 function renderMessage(role, content) {
   const wrapper = document.createElement("article");
   wrapper.className = `message ${role}`;
@@ -633,7 +659,10 @@ function renderMessage(role, content) {
   label.className = "message-label";
   label.textContent = role === "user" ? "YOU" : "COURTFLOW AI — DRAFT";
   const body = document.createElement("div");
-  body.textContent = content;
+  body.className = "message-body";
+  if (content) {
+    body.innerHTML = renderMarkdown(content);
+  }
   wrapper.append(label, body);
   $("messages").append(wrapper);
   scrollToBottom(true);
@@ -1245,6 +1274,7 @@ $("composer").onsubmit = async (event) => {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let followScroll = true;
+    let accumulatedText = "";
 
     while (true) {
       const { value, done } = await reader.read();
@@ -1268,7 +1298,8 @@ $("composer").onsubmit = async (event) => {
               activeBtn.title = event.title;
             }
           } else if (event.content) {
-            assistant.textContent += event.content;
+            accumulatedText += event.content;
+            assistant.innerHTML = renderMarkdown(accumulatedText);
             if (followScroll) {
               $("messages").scrollTop = $("messages").scrollHeight;
             }
@@ -1277,6 +1308,9 @@ $("composer").onsubmit = async (event) => {
           // ignore partial chunks
         }
       });
+    }
+    if (accumulatedText) {
+      assistant.innerHTML = renderMarkdown(accumulatedText);
     }
   } catch (err) {
     alert(`Could not send instruction: ${err.message}`);
