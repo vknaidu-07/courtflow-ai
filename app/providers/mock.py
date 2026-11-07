@@ -12,6 +12,22 @@ class MockProvider(ChatProvider):
         user_text = messages[-1]["content"] if messages else ""
         lowered = user_text.lower()
 
+        # Handle title generation requests
+        if "task: generate a concise, meaningful title" in lowered:
+            from app.agent.title_generator import heuristic_fallback_title
+            match = re.search(r"user instruction:\s*(.+)", user_text, re.IGNORECASE)
+            instruction = match.group(1).strip() if match else user_text
+            # Extract attached documents if present
+            doc_matches = re.findall(r"Attached document names:\s*(.+)", user_text, re.IGNORECASE)
+            files = []
+            if doc_matches:
+                for fname in doc_matches[0].split(","):
+                    if fname.strip():
+                        files.append({"filename": fname.strip()})
+            title = heuristic_fallback_title(instruction, files)
+            yield title
+            return
+
         # Check if documents were provided in system prompt or user prompt
         full_context = "\n".join(m.get("content", "") for m in messages)
         has_doc = "<untrusted_document" in full_context or "document content:" in full_context.lower()

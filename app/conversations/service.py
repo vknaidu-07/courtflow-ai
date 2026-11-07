@@ -25,19 +25,24 @@ class ConversationService:
                     """
                     INSERT INTO conversations (owner_employee_id, title)
                     SELECT id, %s FROM employees WHERE employee_id = %s
-                    RETURNING id, title, archived, created_at, updated_at
+                    RETURNING id, title, archived, created_at, updated_at,
+                              title_status, title_source, title_generated_at
                     """,
                     (title[:120], employee.employee_id),
                 ).fetchone()
             return {
                 "id": str(row[0]), "owner_id": employee.employee_id, "title": row[1],
                 "archived": row[2], "created_at": row[3], "updated_at": row[4],
+                "title_status": row[5], "title_source": row[6], "title_generated_at": row[7],
             }
         conversation = {
             "id": str(uuid4()),
             "owner_id": employee.employee_id,
             "title": title[:120],
             "archived": False,
+            "title_status": "pending",
+            "title_source": "initial",
+            "title_generated_at": None,
             "created_at": utc_now(),
             "updated_at": utc_now(),
         }
@@ -49,7 +54,8 @@ class ConversationService:
             with self.database.transaction(employee.employee_id) as connection:
                 row = connection.execute(
                     """
-                    SELECT c.id, c.title, c.archived, c.created_at, c.updated_at
+                    SELECT c.id, c.title, c.archived, c.created_at, c.updated_at,
+                           c.title_status, c.title_source, c.title_generated_at
                     FROM conversations c
                     JOIN employees e ON e.id = c.owner_employee_id
                     WHERE c.id = %s AND e.employee_id = %s
@@ -61,6 +67,7 @@ class ConversationService:
             return {
                 "id": str(row[0]), "owner_id": employee.employee_id, "title": row[1],
                 "archived": row[2], "created_at": row[3], "updated_at": row[4],
+                "title_status": row[5], "title_source": row[6], "title_generated_at": row[7],
             }
         return next(
             (
@@ -75,7 +82,8 @@ class ConversationService:
             with self.database.transaction(employee.employee_id) as connection:
                 rows = connection.execute(
                     """
-                    SELECT c.id, c.title, c.archived, c.created_at, c.updated_at
+                    SELECT c.id, c.title, c.archived, c.created_at, c.updated_at,
+                           c.title_status, c.title_source, c.title_generated_at
                     FROM conversations c
                     JOIN employees e ON e.id = c.owner_employee_id
                     WHERE e.employee_id = %s AND NOT c.archived
@@ -86,7 +94,8 @@ class ConversationService:
                 ).fetchall()
             return [
                 {"id": str(row[0]), "owner_id": employee.employee_id, "title": row[1],
-                 "archived": row[2], "created_at": row[3], "updated_at": row[4]}
+                 "archived": row[2], "created_at": row[3], "updated_at": row[4],
+                 "title_status": row[5], "title_source": row[6], "title_generated_at": row[7]}
                 for row in rows
             ]
         lowered = query.lower()
@@ -144,6 +153,10 @@ class ConversationService:
                         employee.employee_id,
                     ),
                 ).fetchone()
+                connection.execute(
+                    "UPDATE conversations SET updated_at = NOW() WHERE id = %s",
+                    (conversation_id,),
+                )
             return {
                 "id": str(row[0]), "conversation_id": conversation_id,
                 "owner_id": employee.employee_id, "role": role, "content": content,
@@ -159,4 +172,70 @@ class ConversationService:
             "created_at": utc_now(),
         }
         self.messages.append(message)
+        for c in self.conversations:
+            if c["id"] == conversation_id:
+                c["updated_at"] = utc_now()
         return message
+
+    def update_title(
+        self,
+        employee: Employee,
+        conversation_id: str,
+        title: str,
+        status: str = "generated",
+        source: str = "ai",
+    ) -> dict | None:
+        title_clean = title.strip()[:120]
+        if not title_clean:
+            return None
+        if isinstance(self.database, PostgresDatabase):
+            with self.database.transaction(employee.employee_id) as connection:
+                row = connection.execute(
+                    """
+                    UPDATE conversations c
+                    SET title = %s,
+                        title_status = %s,
+                        title_source = %s,
+                        title_generated_at = NOW(),
+                        updated_at = NOW()
+                    FROM employees e
+                    WHERE c.id = %s
+                      AND c.owner_employee_id = e.id
+                      AND e.employee_id = %s
+                      AND (c.title_source <> 'manual' OR %s = 'manual')
+                    RETURNING c.id, c.title, c.archived, c.created_at, c.updated_at,
+                              c.title_status, c.title_source, c.title_generated_at
+                    """,
+                    (
+                        title_clean,
+                        status,
+                        source,
+                        conversation_id,
+                        employee.employee_id,
+                        source,
+                    ),
+                ).fetchone()
+            if row is None:
+                return self.owned(employee, conversation_id)
+            return {
+                "id": str(row[0]), "owner_id": employee.employee_id, "title": row[1],
+                "archived": row[2], "created_at": row[3], "updated_at": row[4],
+                "title_status": row[5], "title_source": row[6], "title_generated_at": row[7],
+            }
+        conv = next(
+            (
+                c for c in self.conversations
+                if c["id"] == conversation_id and c["owner_id"] == employee.employee_id
+            ),
+            None,
+        )
+        if not conv:
+            return None
+        if conv.get("title_source") == "manual" and source != "manual":
+            return conv
+        conv["title"] = title_clean
+        conv["title_status"] = status
+        conv["title_source"] = source
+        conv["title_generated_at"] = utc_now()
+        conv["updated_at"] = utc_now()
+        return conv

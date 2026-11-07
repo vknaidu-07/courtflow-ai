@@ -1,4 +1,4 @@
-const state = { conversationId: null, pendingFiles: [] };
+const state = { conversationId: null, conversationTitle: "New conversation", pendingFiles: [] };
 const $ = (id) => document.getElementById(id);
 
 async function api(path, options = {}) {
@@ -18,6 +18,62 @@ function scrollToBottom(force = false) {
   if (!el) return;
   if (force || isNearBottom()) {
     el.scrollTop = el.scrollHeight;
+  }
+}
+
+function updateHeaderTitle(title) {
+  state.conversationTitle = title || "New conversation";
+  const el = $("current-conversation-title");
+  if (el) {
+    el.textContent = state.conversationTitle;
+    el.title = `${state.conversationTitle} (click to rename)`;
+  }
+}
+
+function startRename() {
+  const titleEl = $("current-conversation-title");
+  const renameBtn = $("rename-conversation-btn");
+  const form = $("rename-form");
+  const input = $("rename-input");
+  if (!titleEl || !form || !input) return;
+
+  titleEl.classList.add("hidden");
+  if (renameBtn) renameBtn.classList.add("hidden");
+  form.classList.remove("hidden");
+  input.value = state.conversationTitle || "New conversation";
+  input.focus();
+  input.select();
+}
+
+function cancelRename() {
+  const titleEl = $("current-conversation-title");
+  const renameBtn = $("rename-conversation-btn");
+  const form = $("rename-form");
+  if (!titleEl || !form) return;
+
+  form.classList.add("hidden");
+  titleEl.classList.remove("hidden");
+  if (renameBtn) renameBtn.classList.remove("hidden");
+}
+
+async function saveRename(newTitle) {
+  const clean = newTitle.trim();
+  if (!clean || !state.conversationId) {
+    cancelRename();
+    return;
+  }
+  try {
+    await api(`/conversations/${state.conversationId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: clean }),
+    });
+    updateHeaderTitle(clean);
+    cancelRename();
+    await loadConversations($("conversation-search") ? $("conversation-search").value.trim() : "");
+  } catch (err) {
+    alert(`Could not rename conversation: ${err.message}`);
+    cancelRename();
   }
 }
 
@@ -94,19 +150,28 @@ async function loadProfile() {
   $("identity-summary").textContent = `${profile.display_name} · ${profile.employee_id}`;
 }
 
-async function loadConversations() {
-  const items = await (await api("/conversations")).json();
+async function loadConversations(query = "") {
+  const endpoint = query ? `/conversations?q=${encodeURIComponent(query)}` : "/conversations";
+  const items = await (await api(endpoint)).json();
   $("conversation-list").replaceChildren(...items.map((item) => {
     const button = document.createElement("button");
     button.className = "conversation-link" + (item.id === state.conversationId ? " active" : "");
     button.textContent = item.title;
-    button.onclick = () => selectConversation(item.id);
+    button.title = item.title;
+    button.dataset.id = item.id;
+    button.onclick = () => selectConversation(item.id, item.title);
     return button;
   }));
+  const activeItem = items.find((i) => i.id === state.conversationId);
+  if (activeItem) {
+    updateHeaderTitle(activeItem.title);
+  }
 }
 
-async function selectConversation(id) {
+async function selectConversation(id, title = null) {
   state.conversationId = id;
+  cancelRename();
+  if (title) updateHeaderTitle(title);
   $("messages").replaceChildren();
   const messages = await (await api(`/conversations/${id}/messages`)).json();
   if (messages.length === 0) {
@@ -115,19 +180,21 @@ async function selectConversation(id) {
     messages.forEach((item) => renderMessage(item.role, item.content));
     scrollToBottom(true);
   }
-  await loadConversations();
+  await loadConversations($("conversation-search") ? $("conversation-search").value.trim() : "");
 }
 
 async function createConversation() {
+  cancelRename();
   const item = await (await api("/conversations", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({}),
   })).json();
   state.conversationId = item.id;
+  updateHeaderTitle(item.title || "New conversation");
   $("messages").replaceChildren();
   showEmptyState();
-  await loadConversations();
+  await loadConversations($("conversation-search") ? $("conversation-search").value.trim() : "");
 }
 
 $("login-form").onsubmit = async (event) => {
@@ -225,7 +292,14 @@ $("composer").onsubmit = async (event) => {
     decoder.decode(value).split("\n").filter((line) => line.startsWith("data: ")).forEach((line) => {
       try {
         const event = JSON.parse(line.slice(6));
-        if (event.content) {
+        if (event.type === "title" && event.title) {
+          updateHeaderTitle(event.title);
+          const activeBtn = document.querySelector(`.conversation-link[data-id="${state.conversationId}"]`);
+          if (activeBtn) {
+            activeBtn.textContent = event.title;
+            activeBtn.title = event.title;
+          }
+        } else if (event.content) {
           assistant.textContent += event.content;
           if (followScroll) {
             $("messages").scrollTop = $("messages").scrollHeight;
@@ -236,7 +310,43 @@ $("composer").onsubmit = async (event) => {
       }
     });
   }
-  await loadConversations();
+  await loadConversations($("conversation-search") ? $("conversation-search").value.trim() : "");
 };
+
+// Renaming handlers
+const titleEl = $("current-conversation-title");
+if (titleEl) titleEl.onclick = startRename;
+
+const renameBtn = $("rename-conversation-btn");
+if (renameBtn) renameBtn.onclick = startRename;
+
+const renameForm = $("rename-form");
+if (renameForm) {
+  renameForm.onsubmit = async (e) => {
+    e.preventDefault();
+    await saveRename($("rename-input").value);
+  };
+}
+
+const cancelBtn = $("rename-cancel-btn");
+if (cancelBtn) cancelBtn.onclick = cancelRename;
+
+const renameInput = $("rename-input");
+if (renameInput) {
+  renameInput.onkeydown = (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      cancelRename();
+    }
+  };
+}
+
+// Conversation search filter
+const searchInput = $("conversation-search");
+if (searchInput) {
+  searchInput.addEventListener("input", (e) => {
+    loadConversations(e.target.value.trim());
+  });
+}
 
 attachSuggestionListeners();

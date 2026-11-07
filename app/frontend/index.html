@@ -38,7 +38,21 @@
     </aside>
     <section class="conversation">
       <header class="context-header">
-        <div><p class="eyebrow">ACTIVE SECTION</p><strong id="active-context">Loading…</strong></div>
+        <div class="header-left">
+          <div class="conversation-title-row" id="conversation-title-row">
+            <h2 id="current-conversation-title" class="current-conversation-title" title="Click to rename conversation">New conversation</h2>
+            <button type="button" id="rename-conversation-btn" class="rename-button" title="Rename conversation" aria-label="Rename conversation">✎</button>
+            <form id="rename-form" class="rename-form hidden">
+              <input id="rename-input" class="rename-input" type="text" maxlength="120" placeholder="Enter title" required>
+              <button type="submit" class="rename-save-btn">Save</button>
+              <button type="button" id="rename-cancel-btn" class="rename-cancel-btn">Cancel</button>
+            </form>
+          </div>
+          <div class="header-section-info">
+            <span class="eyebrow">ACTIVE SECTION</span>
+            <strong id="active-context">Loading…</strong>
+          </div>
+        </div>
         <span class="simulation-badge">SYNTHETIC — NOT AN OFFICIAL COURT RECORD</span>
       </header>
       <div class="messages" id="messages" aria-live="polite">

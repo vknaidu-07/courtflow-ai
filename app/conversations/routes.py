@@ -5,10 +5,11 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
 from app.agent.orchestrator import Orchestrator
+from app.agent.title_generator import TitleGenerator
 from app.auth.routes import get_current_employee
 from app.errors import AuthorizationError
 from app.identity.models import Employee
-from app.conversations.schemas import ConversationCreate, MessageCreate
+from app.conversations.schemas import ConversationCreate, ConversationUpdate, MessageCreate
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
@@ -42,6 +43,26 @@ def get_messages(conversation_id: str, request: Request, employee: Employee = De
     return request.app.state.conversation_service.history(employee, conversation_id)
 
 
+@router.patch("/{conversation_id}")
+def update_conversation(
+    conversation_id: str,
+    payload: ConversationUpdate,
+    request: Request,
+    employee: Employee = Depends(get_current_employee),
+) -> dict:
+    _conversation(request, employee, conversation_id)
+    updated = request.app.state.conversation_service.update_title(
+        employee,
+        conversation_id,
+        payload.title,
+        status="manual",
+        source="manual",
+    )
+    if not updated:
+        raise AuthorizationError
+    return updated
+
+
 @router.post("/{conversation_id}/messages")
 async def send_message(
     conversation_id: str,
@@ -49,7 +70,7 @@ async def send_message(
     request: Request,
     employee: Employee = Depends(get_current_employee),
 ) -> StreamingResponse:
-    _conversation(request, employee, conversation_id)
+    conversation = _conversation(request, employee, conversation_id)
     if APPROVAL_INTENT.search(payload.content):
         decision = request.app.state.policy_engine.evaluate(
             employee, "approve", resource_owner_id=employee.employee_id
@@ -87,6 +108,14 @@ async def send_message(
                     {"decision": "deny", "resource_id": file_id, "reason": decision.reason},
                 )
 
+    needs_title = (
+        conversation.get("title_source") != "manual"
+        and (
+            conversation.get("title_status") == "pending"
+            or conversation.get("title") in ("New conversation", "General Inquiry")
+        )
+    )
+
     history = service.history(employee, conversation_id)
     service.add_message(employee, conversation_id, "user", payload.content)
     messages = [{"role": item["role"], "content": item["content"]} for item in history]
@@ -94,6 +123,19 @@ async def send_message(
     orchestrator = Orchestrator(request.app.state.provider)
 
     async def events():
+        if needs_title:
+            try:
+                title_gen = TitleGenerator(request.app.state.provider)
+                new_title, status = await title_gen.generate_title(
+                    payload.content, attached_files
+                )
+                service.update_title(
+                    employee, conversation_id, new_title, status=status, source="ai"
+                )
+                yield f"data: {json.dumps({'type': 'title', 'title': new_title})}\n\n"
+            except Exception:
+                pass
+
         parts: list[str] = []
         async for chunk in request.app.state.provider.stream_chat(
             orchestrator.build_messages(

@@ -205,14 +205,141 @@ button:hover {
 /* TOP HEADER */
 .context-header {
   flex: 0 0 auto;
-  padding: 16px 32px;
+  padding: 14px 28px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   display: flex;
   justify-content: space-between;
-  gap: 24px;
+  gap: 20px;
   align-items: center;
   z-index: 2;
+}
+
+.header-left {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  max-width: calc(100% - 240px);
+}
+
+.conversation-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.current-conversation-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--charcoal);
+  margin: 0;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 520px;
+  transition: color var(--ease);
+}
+
+.current-conversation-title:hover {
+  color: var(--bronze);
+}
+
+.rename-button {
+  background: transparent;
+  border: 0;
+  color: var(--slate);
+  font-size: .95rem;
+  padding: 2px 6px;
+  cursor: pointer;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.rename-button:hover {
+  background: rgba(154, 111, 63, 0.12);
+  color: var(--bronze);
+  transform: none;
+}
+
+.rename-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.rename-form.hidden {
+  display: none !important;
+}
+
+.rename-input {
+  padding: 4px 8px;
+  font-size: .95rem;
+  font-family: inherit;
+  width: 240px;
+  max-width: 100%;
+  border: 1px solid var(--bronze);
+  border-radius: 4px;
+  height: 30px;
+  background: #fff;
+  color: var(--charcoal);
+}
+
+.rename-save-btn {
+  padding: 4px 10px;
+  font-size: .78rem;
+  background: var(--bronze);
+  color: #fff;
+  height: 30px;
+  border-radius: 4px;
+}
+
+.rename-save-btn:hover {
+  background: var(--charcoal);
+  transform: none;
+}
+
+.rename-cancel-btn {
+  padding: 4px 10px;
+  font-size: .78rem;
+  background: transparent;
+  color: var(--slate);
+  border: 1px solid var(--line);
+  height: 30px;
+  border-radius: 4px;
+}
+
+.rename-cancel-btn:hover {
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--charcoal);
+  transform: none;
+}
+
+.header-section-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .8rem;
+  color: var(--slate);
+  min-width: 0;
+}
+
+.header-section-info .eyebrow {
+  margin: 0;
+  font-size: .65rem;
+}
+
+.header-section-info strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--charcoal);
 }
 
 .simulation-badge {
@@ -220,6 +347,7 @@ button:hover {
   font: 700 .68rem Arial, sans-serif;
   letter-spacing: .05em;
   text-align: right;
+  flex-shrink: 0;
 }
 
 /* MESSAGES CONTAINER (INDEPENDENT VERTICAL SCROLL) */
