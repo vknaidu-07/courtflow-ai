@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +8,7 @@
   <link rel="stylesheet" href="/static/styles/tokens.css">
   <link rel="stylesheet" href="/static/styles/app.css">
 </head>
+
 <body>
   <main class="login" id="login-view">
     <div class="login-card">
@@ -30,7 +32,7 @@
       <div class="sidebar-top">
         <div class="brand">CourtFlow <em>AI</em></div>
         <p class="eyebrow">JUDICIAL INTELLIGENCE WORKSPACE</p>
-        <button class="new-button" id="new-conversation">+ New conversation</button>
+        <button class="new-button" id="new-conversation">+ New chat</button>
 
         <div class="search-box">
           <input id="sidebar-search" placeholder="Search conversations & cases…" autocomplete="off">
@@ -53,7 +55,7 @@
 
       <!-- Hierarchical Tree Container -->
       <nav id="sidebar-tree" class="sidebar-tree" aria-label="Cases and Conversations">
-        <!-- Pinned Section -->
+        <!-- 1. Pinned Section -->
         <div id="pinned-section" class="sidebar-section hidden">
           <div class="sidebar-section-header">
             <span>📌 PINNED</span>
@@ -61,7 +63,15 @@
           <div id="pinned-list" class="sidebar-group-list"></div>
         </div>
 
-        <!-- Cases Section -->
+        <!-- 2. Recents Section (Unassigned Independent Conversations) -->
+        <div id="recents-section" class="sidebar-section">
+          <div class="sidebar-section-header">
+            <span>RECENTS</span>
+          </div>
+          <div id="recents-list" class="sidebar-group-list"></div>
+        </div>
+
+        <!-- 3. Cases Section -->
         <div id="cases-section" class="sidebar-section">
           <div class="sidebar-section-header">
             <span>CASES</span>
@@ -70,15 +80,7 @@
           <div id="cases-list" class="sidebar-group-list"></div>
         </div>
 
-        <!-- Unassigned Conversations Section -->
-        <div id="unassigned-section" class="sidebar-section">
-          <div class="sidebar-section-header">
-            <span>UNASSIGNED CONVERSATIONS</span>
-          </div>
-          <div id="unassigned-list" class="sidebar-group-list"></div>
-        </div>
-
-        <!-- Archived Section -->
+        <!-- 4. Archived Section -->
         <div id="archived-section" class="sidebar-section">
           <div class="sidebar-section-header clickable" id="toggle-archived" role="button" tabindex="0">
             <span>ARCHIVED</span>
@@ -105,10 +107,13 @@
             </button>
           </div>
           <div class="conversation-title-row" id="conversation-title-row">
-            <h2 id="current-conversation-title" class="current-conversation-title" title="Click to rename conversation">New conversation</h2>
-            <button type="button" id="rename-conversation-btn" class="rename-button" title="Rename conversation" aria-label="Rename conversation">✎</button>
+            <h2 id="current-conversation-title" class="current-conversation-title" title="Click to rename conversation">
+              New conversation</h2>
+            <button type="button" id="rename-conversation-btn" class="rename-button" title="Rename conversation"
+              aria-label="Rename conversation">✎</button>
             <form id="rename-form" class="rename-form hidden">
-              <input id="rename-input" class="rename-input" type="text" maxlength="120" placeholder="Enter title" required>
+              <input id="rename-input" class="rename-input" type="text" maxlength="120" placeholder="Enter title"
+                required>
               <button type="submit" class="rename-save-btn">Save</button>
               <button type="button" id="rename-cancel-btn" class="rename-cancel-btn">Cancel</button>
             </form>
@@ -137,9 +142,11 @@
         <div class="composer-wrapper">
           <form class="composer" id="composer">
             <div id="attachment-chips" class="attachment-chips"></div>
-            <textarea id="message-input" rows="1" placeholder="Describe the work you want to prepare…" required></textarea>
+            <textarea id="message-input" rows="1" placeholder="Describe the work you want to prepare…"
+              required></textarea>
             <div class="composer-actions">
-              <label class="attach">Attach file <input id="file-input" type="file" accept=".txt,.pdf,.docx,.xlsx"></label>
+              <label class="attach">Attach file <input id="file-input" type="file"
+                  accept=".txt,.pdf,.docx,.xlsx"></label>
               <span id="file-status" class="muted"></span>
               <button type="submit">Send instruction</button>
             </div>
@@ -170,8 +177,10 @@
             </div>
           </div>
           <div class="case-tabs">
-            <button type="button" class="case-tab active" data-tab="conversations">Conversations (<span id="case-conv-count">0</span>)</button>
-            <button type="button" class="case-tab" data-tab="documents">Documents (<span id="case-doc-count">0</span>)</button>
+            <button type="button" class="case-tab active" data-tab="conversations">Conversations (<span
+                id="case-conv-count">0</span>)</button>
+            <button type="button" class="case-tab" data-tab="documents">Documents (<span
+                id="case-doc-count">0</span>)</button>
             <button type="button" class="case-tab" data-tab="overview">Overview</button>
           </div>
         </div>
@@ -204,12 +213,18 @@
               <div class="overview-card">
                 <h4>Case Details</h4>
                 <dl class="overview-dl">
-                  <dt>Owner</dt><dd id="case-ov-owner">-</dd>
-                  <dt>Section</dt><dd id="case-ov-section">-</dd>
-                  <dt>Category</dt><dd id="case-ov-category">-</dd>
-                  <dt>Reference Number</dt><dd id="case-ov-ref">-</dd>
-                  <dt>Created</dt><dd id="case-ov-created">-</dd>
-                  <dt>Last Activity</dt><dd id="case-ov-activity">-</dd>
+                  <dt>Owner</dt>
+                  <dd id="case-ov-owner">-</dd>
+                  <dt>Section</dt>
+                  <dd id="case-ov-section">-</dd>
+                  <dt>Category</dt>
+                  <dd id="case-ov-category">-</dd>
+                  <dt>Reference Number</dt>
+                  <dd id="case-ov-ref">-</dd>
+                  <dt>Created</dt>
+                  <dd id="case-ov-created">-</dd>
+                  <dt>Last Activity</dt>
+                  <dd id="case-ov-activity">-</dd>
                 </dl>
               </div>
               <div class="overview-card">
@@ -229,6 +244,7 @@
     <button type="button" class="menu-item" data-action="rename">✏️ Rename</button>
     <button type="button" class="menu-item" data-action="pin">📌 Pin conversation</button>
     <button type="button" class="menu-item" data-action="move">📁 Move to Case…</button>
+    <button type="button" class="menu-item hidden" data-action="remove-case" id="menu-conv-remove-case">📂 Remove from Case</button>
     <button type="button" class="menu-item" data-action="archive">📦 Archive</button>
     <div class="menu-divider"></div>
     <button type="button" class="menu-item item-danger" data-action="delete">🗑️ Delete conversation</button>
@@ -285,7 +301,8 @@
         </div>
 
         <label for="case-form-desc">Description & Administrative Scope</label>
-        <textarea id="case-form-desc" rows="3" placeholder="Context, background, and objectives for this Case…" maxlength="1000"></textarea>
+        <textarea id="case-form-desc" rows="3" placeholder="Context, background, and objectives for this Case…"
+          maxlength="1000"></textarea>
 
         <div class="modal-actions">
           <button type="button" class="btn-secondary" id="case-modal-cancel">Cancel</button>
@@ -322,7 +339,8 @@
         <p id="delete-modal-message">Are you sure you want to delete this item?</p>
         <div class="safeguard-warning">
           <strong>Safeguard Notice:</strong>
-          <span id="delete-safeguard-note">This action removes the item from normal navigation. Audit history is safely preserved.</span>
+          <span id="delete-safeguard-note">This action removes the item from normal navigation. Audit history is safely
+            preserved.</span>
         </div>
       </div>
       <div class="modal-actions">
@@ -334,4 +352,5 @@
 
   <script src="/static/scripts/app.js"></script>
 </body>
+
 </html>

@@ -15,6 +15,8 @@ const state = {
   pendingDeleteTarget: null,
 };
 
+let isSubmitting = false;
+
 const $ = (id) => document.getElementById(id);
 
 async function api(path, options = {}) {
@@ -123,7 +125,6 @@ async function loadProfile() {
   $("active-context").textContent = `${profile.designation} · ${profile.permitted_sections.join(", ")}`;
   $("identity-summary").textContent = `${profile.display_name} · ${profile.employee_id}`;
 
-  // Populate sections in Case modal
   const secSelect = $("case-form-section");
   if (secSelect) {
     secSelect.replaceChildren(
@@ -153,12 +154,13 @@ function saveExpandedCases() {
 
 function renderSidebarTree() {
   const pinnedList = $("pinned-list");
+  const recentsList = $("recents-list");
   const casesList = $("cases-list");
-  const unassignedList = $("unassigned-list");
   const archivedList = $("archived-list");
 
-  // Partition conversations
+  // Partition conversations according to Section A hierarchy
   const pinnedConvs = state.conversations.filter((c) => c.is_pinned && !c.is_archived);
+  const unassignedConvs = state.conversations.filter((c) => !c.case_id && !c.is_archived);
   const activeCases = state.cases.filter((c) => !c.is_archived);
   const archivedCases = state.cases.filter((c) => c.is_archived);
   const archivedConvs = state.conversations.filter((c) => c.is_archived);
@@ -173,7 +175,12 @@ function renderSidebarTree() {
     $("pinned-section").classList.add("hidden");
   }
 
-  // 2. CASES SECTION
+  // 2. RECENTS SECTION (Newest unassigned independent conversations first)
+  recentsList.replaceChildren(
+    ...unassignedConvs.map((conv) => renderConversationItem(conv))
+  );
+
+  // 3. CASES SECTION
   casesList.replaceChildren(
     ...activeCases.map((cs) => {
       const isExpanded = state.expandedCaseIds.has(cs.id);
@@ -228,7 +235,6 @@ function renderSidebarTree() {
       caseRow.onclick = () => openCaseWorkspace(cs.id);
       caseItem.appendChild(caseRow);
 
-      // Sub conversations if expanded
       if (isExpanded) {
         const subContainer = document.createElement("div");
         subContainer.className = "case-sub-conversations";
@@ -252,14 +258,6 @@ function renderSidebarTree() {
 
       return caseItem;
     })
-  );
-
-  // 3. UNASSIGNED SECTION
-  const unassignedConvs = state.conversations.filter(
-    (c) => !c.case_id && !c.is_archived
-  );
-  unassignedList.replaceChildren(
-    ...unassignedConvs.map((conv) => renderConversationItem(conv))
   );
 
   // 4. ARCHIVED SECTION
@@ -346,7 +344,6 @@ async function openCaseWorkspace(caseId) {
   $("chat-view").classList.add("hidden");
   $("case-workspace-view").classList.remove("hidden");
 
-  // Fetch full details
   const [csRes, convsRes, docsRes] = await Promise.all([
     api(`/cases/${caseId}`),
     api(`/cases/${caseId}/conversations`),
@@ -373,7 +370,6 @@ async function openCaseWorkspace(caseId) {
 
   $("case-workspace-desc").textContent = caseData.description || "No specific scope recorded for this Case.";
 
-  // Counts
   $("case-conv-count").textContent = caseConvs.length;
   $("case-doc-count").textContent = caseDocs.length;
 
@@ -429,7 +425,6 @@ async function openCaseWorkspace(caseId) {
   $("case-ov-activity").textContent = new Date(caseData.last_activity_at || caseData.updated_at).toLocaleString();
   $("case-ov-description").textContent = caseData.description || "None";
 
-  // Tab activation
   setCaseTab("conversations");
   renderSidebarTree();
 }
@@ -453,12 +448,14 @@ async function selectConversation(id) {
   $("chat-view").classList.remove("hidden");
   $("messages").replaceChildren();
 
-  // Load conversation metadata
   const conv = state.conversations.find((c) => c.id === id);
   if (conv) {
     updateHeaderTitle(conv.title);
     updateHeaderCase(conv.case_id, conv.case_name);
     state.currentCaseId = conv.case_id || null;
+  } else {
+    updateHeaderCase(null, null);
+    state.currentCaseId = null;
   }
 
   const messages = await (await api(`/conversations/${id}/messages`)).json();
@@ -470,10 +467,13 @@ async function selectConversation(id) {
   }
 
   renderSidebarTree();
+  $("message-input").focus();
 }
 
 async function createConversation(caseId = null) {
   cancelRename();
+  // Ensure independent chat has case_id = null and clears state.currentCaseId
+  state.currentCaseId = caseId;
   const res = await api("/conversations", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -481,7 +481,6 @@ async function createConversation(caseId = null) {
   });
   const item = await res.json();
   state.conversationId = item.id;
-  state.currentCaseId = caseId;
   state.viewMode = "chat";
 
   $("case-workspace-view").classList.add("hidden");
@@ -500,6 +499,7 @@ async function createConversation(caseId = null) {
   }
 
   await loadAppData();
+  $("message-input").focus();
 }
 
 function renderMessage(role, content) {
@@ -581,7 +581,7 @@ function hideContextMenus() {
 function positionMenu(menu, event) {
   menu.classList.remove("hidden");
   const rect = event.target.getBoundingClientRect();
-  menu.style.top = `${Math.min(rect.bottom + 4, window.innerHeight - 200)}px`;
+  menu.style.top = `${Math.min(rect.bottom + 4, window.innerHeight - 220)}px`;
   menu.style.left = `${Math.min(rect.left, window.innerWidth - 210)}px`;
 }
 
@@ -590,9 +590,20 @@ function showConversationMenu(e, conv) {
   state.activeMenuTarget = { type: "conv", data: conv };
   const menu = $("conversation-context-menu");
 
-  // Adjust label for Pin / Unpin
   const pinBtn = menu.querySelector('[data-action="pin"]');
   if (pinBtn) pinBtn.textContent = conv.is_pinned ? "📌 Unpin conversation" : "📌 Pin conversation";
+
+  const moveBtn = menu.querySelector('[data-action="move"]');
+  if (moveBtn) moveBtn.textContent = conv.case_id ? "📁 Move to another Case…" : "📁 Move to Case…";
+
+  const removeCaseBtn = $("menu-conv-remove-case");
+  if (removeCaseBtn) {
+    if (conv.case_id) {
+      removeCaseBtn.classList.remove("hidden");
+    } else {
+      removeCaseBtn.classList.add("hidden");
+    }
+  }
 
   const archBtn = menu.querySelector('[data-action="archive"]');
   if (archBtn) archBtn.textContent = conv.is_archived ? "📦 Restore" : "📦 Archive";
@@ -644,6 +655,13 @@ $("conversation-context-menu").addEventListener("click", async (e) => {
     await loadAppData();
   } else if (action === "move") {
     openMoveModal(conv.id);
+  } else if (action === "remove-case") {
+    await api(`/conversations/${conv.id}/remove-from-case`, { method: "POST" });
+    if (state.conversationId === conv.id) {
+      updateHeaderCase(null, null);
+      state.currentCaseId = null;
+    }
+    await loadAppData();
   } else if (action === "archive") {
     const endpoint = conv.is_archived ? `/conversations/${conv.id}/restore` : `/conversations/${conv.id}/archive`;
     await api(endpoint, { method: "POST" });
@@ -681,7 +699,7 @@ $("case-context-menu").addEventListener("click", async (e) => {
       $("case-workspace-back-btn").click();
     }
   } else if (action === "delete") {
-    openDeleteModal("case", cs.id, cs.name, "Deleting this Case safely preserves its associated conversations and files by detaching them into Unassigned Conversations.");
+    openDeleteModal("case", cs.id, cs.name, "Deleting this Case safely preserves its associated conversations and files by detaching them into Recents.");
   }
 });
 
@@ -773,7 +791,7 @@ function renderMoveList(query = "") {
   const unassignedItem = document.createElement("button");
   unassignedItem.className = "modal-select-item";
   unassignedItem.type = "button";
-  unassignedItem.textContent = "📂 Unassigned Conversations";
+  unassignedItem.textContent = "📂 Remove from Case (Move to Recents)";
   unassignedItem.onclick = () => executeMove(null);
 
   const activeCases = state.cases.filter((c) => !c.is_archived && (!cleanQ || c.name.toLowerCase().includes(cleanQ)));
@@ -961,77 +979,115 @@ $("case-file-upload-input").onchange = async () => {
   }
 };
 
-/* ------------------- COMPOSER & STREAMING ------------------- */
+/* ------------------- CHAT INPUT: ENTER TO SEND & SUBMISSION ------------------- */
 const messageInput = $("message-input");
 messageInput.addEventListener("input", () => autoResizeTextarea(messageInput));
+
+// ChatGPT-style keyboard behaviour:
+// 1. Enter sends immediately (preventing default newline)
+// 2. Shift + Enter inserts newline naturally
+// 3. Prevent duplicate submission if already submitting
 messageInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey) {
     event.preventDefault();
-    $("composer").requestSubmit();
+    if (!isSubmitting) {
+      $("composer").requestSubmit();
+    }
   }
 });
 
 $("composer").onsubmit = async (event) => {
   event.preventDefault();
-  if (!state.conversationId) await createConversation(state.currentCaseId);
+  if (isSubmitting) return;
+
   const content = $("message-input").value.trim();
-  if (!content) return;
+  if (!content) return; // Do not send empty or whitespace-only messages
 
-  $("message-input").value = "";
-  autoResizeTextarea($("message-input"));
+  const submitBtn = $("composer").querySelector("button[type='submit']");
 
-  const fileIds = state.pendingFiles.map((f) => f.id);
-  const fileNames = state.pendingFiles.map((f) => f.filename);
-  state.pendingFiles = [];
-  renderChips();
-  $("file-status").textContent = "";
+  try {
+    isSubmitting = true;
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Sending…";
+    }
 
-  const emptyState = $("empty-state");
-  if (emptyState) emptyState.remove();
+    // If no active conversation, create one (independent if no case, or inside current case)
+    if (!state.conversationId) {
+      await createConversation(state.currentCaseId);
+    }
 
-  const userDisplay = fileNames.length > 0 ? `${content}\n\n[Attached: ${fileNames.join(", ")}]` : content;
-  renderMessage("user", userDisplay);
+    // Clear composer input immediately upon accepted submission
+    $("message-input").value = "";
+    autoResizeTextarea($("message-input"));
 
-  const assistant = renderMessage("assistant", "");
-  scrollToBottom(true);
+    const fileIds = state.pendingFiles.map((f) => f.id);
+    const fileNames = state.pendingFiles.map((f) => f.filename);
+    state.pendingFiles = [];
+    renderChips();
+    $("file-status").textContent = "";
 
-  const response = await api(`/conversations/${state.conversationId}/messages`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ content, file_ids: fileIds }),
-  });
+    const emptyState = $("empty-state");
+    if (emptyState) emptyState.remove();
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let followScroll = true;
+    const userDisplay = fileNames.length > 0 ? `${content}\n\n[Attached: ${fileNames.join(", ")}]` : content;
+    renderMessage("user", userDisplay);
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
+    const assistant = renderMessage("assistant", "");
+    scrollToBottom(true);
 
-    followScroll = isNearBottom();
-
-    decoder.decode(value).split("\n").filter((line) => line.startsWith("data: ")).forEach((line) => {
-      try {
-        const event = JSON.parse(line.slice(6));
-        if (event.type === "title" && event.title) {
-          updateHeaderTitle(event.title);
-          const activeBtn = document.querySelector(`.conversation-link[data-id="${state.conversationId}"]`);
-          if (activeBtn) {
-            activeBtn.textContent = event.title;
-            activeBtn.title = event.title;
-          }
-        } else if (event.content) {
-          assistant.textContent += event.content;
-          if (followScroll) {
-            $("messages").scrollTop = $("messages").scrollHeight;
-          }
-        }
-      } catch {
-        // ignore partial chunks
-      }
+    const response = await api(`/conversations/${state.conversationId}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content, file_ids: fileIds }),
     });
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let followScroll = true;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      followScroll = isNearBottom();
+
+      decoder.decode(value).split("\n").filter((line) => line.startsWith("data: ")).forEach((line) => {
+        try {
+          const event = JSON.parse(line.slice(6));
+          if (event.type === "title" && event.title) {
+            updateHeaderTitle(event.title);
+            const activeBtn = document.querySelector(`.conversation-link[data-id="${state.conversationId}"]`);
+            if (activeBtn) {
+              activeBtn.textContent = event.title;
+              activeBtn.title = event.title;
+            }
+          } else if (event.content) {
+            assistant.textContent += event.content;
+            if (followScroll) {
+              $("messages").scrollTop = $("messages").scrollHeight;
+            }
+          }
+        } catch {
+          // ignore partial chunks
+        }
+      });
+    }
+  } catch (err) {
+    alert(`Could not send instruction: ${err.message}`);
+    // Preserve message on submission failure
+    $("message-input").value = content;
+    autoResizeTextarea($("message-input"));
+  } finally {
+    isSubmitting = false;
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Send instruction";
+    }
+    $("message-input").focus();
+    scrollToBottom(true);
   }
+
   await loadAppData();
 };
 
@@ -1049,12 +1105,14 @@ $("login-form").onsubmit = async (event) => {
     $("workspace-view").classList.remove("hidden");
     await loadProfile();
     await loadAppData();
-    await createConversation();
+    // Default to a clean normal independent chat
+    await createConversation(null);
   } catch {
     $("login-error").textContent = "Unable to authenticate with those details.";
   }
 };
 
+// New Chat button always starts a normal independent chat (case_id = null)
 $("new-conversation").onclick = () => createConversation(null);
 $("btn-new-case").onclick = openNewCaseModal;
 

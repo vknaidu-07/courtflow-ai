@@ -141,6 +141,19 @@ def move_conversation(
     return updated
 
 
+@router.post("/{conversation_id}/remove-from-case")
+def remove_conversation_from_case(
+    conversation_id: str,
+    request: Request,
+    employee: Employee = Depends(get_current_employee),
+) -> dict:
+    _conversation(request, employee, conversation_id)
+    updated = request.app.state.conversation_service.move(employee, conversation_id, None)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return updated
+
+
 @router.post("/{conversation_id}/pin")
 def pin_conversation(
     conversation_id: str,

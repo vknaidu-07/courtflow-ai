@@ -60,6 +60,7 @@ class ConversationService:
                 "is_pinned": row[9],
                 "is_archived": row[10],
                 "is_deleted": row[11],
+                "is_manually_renamed": row[6] == "manual",
             }
 
         conversation = {
@@ -74,6 +75,7 @@ class ConversationService:
             "deleted_at": None,
             "title_status": "pending",
             "title_source": "initial",
+            "is_manually_renamed": False,
             "title_generated_at": None,
             "created_at": now,
             "updated_at": now,
@@ -120,6 +122,7 @@ class ConversationService:
                 "is_archived": row[10],
                 "is_deleted": row[11],
                 "case_name": row[12],
+                "is_manually_renamed": row[6] == "manual",
             }
 
         conv = next(
@@ -134,6 +137,7 @@ class ConversationService:
         if not conv:
             return None
         res = dict(conv)
+        res["is_manually_renamed"] = conv.get("title_source") == "manual"
         if conv.get("case_id"):
             cases = self.database.collection("cases")
             cs = next((c for c in cases if c["id"] == conv["case_id"]), None)
@@ -171,7 +175,7 @@ class ConversationService:
                       AND (%s = '' OR (c.title ILIKE %s OR EXISTS (
                           SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.content ILIKE %s
                       )))
-                    ORDER BY c.is_pinned DESC, c.updated_at DESC
+                    ORDER BY c.is_pinned DESC, COALESCE(c.last_message_at, c.updated_at) DESC
                 """
                 like_term = f"%{clean_q}%"
                 rows = connection.execute(
@@ -204,6 +208,7 @@ class ConversationService:
                     "is_archived": row[10],
                     "is_deleted": row[11],
                     "case_name": row[12],
+                    "is_manually_renamed": row[6] == "manual",
                 }
                 for row in rows
             ]
@@ -232,6 +237,7 @@ class ConversationService:
                     continue
 
             conv = dict(item)
+            conv["is_manually_renamed"] = conv.get("title_source") == "manual"
             if conv.get("case_id"):
                 cs = next((c for c in cases if c["id"] == conv["case_id"]), None)
                 conv["case_name"] = cs["name"] if cs else None
@@ -239,7 +245,10 @@ class ConversationService:
                 conv["case_name"] = None
             results.append(conv)
 
-        results.sort(key=lambda x: (not x.get("is_pinned", False), str(x.get("updated_at", ""))), reverse=True)
+        results.sort(
+            key=lambda x: (not x.get("is_pinned", False), str(x.get("last_message_at") or x.get("updated_at", ""))),
+            reverse=True,
+        )
         return results
 
     def move(self, employee: Employee, conversation_id: str, case_id: str | None) -> dict | None:

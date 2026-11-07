@@ -277,3 +277,90 @@ def test_case_context_passed_to_agent(case_mgmt_setup):
     case_after = client1.get(f"/cases/{case['id']}").json()
     assert case_after["last_activity_at"] is not None
 
+
+def test_independent_chat_flow_and_remove_from_case(case_mgmt_setup):
+    client1, _, _ = case_mgmt_setup
+
+    # 1. Create a normal chat without choosing or creating any Case
+    conv = client1.post("/conversations", json={}).json()
+    conv_id = conv["id"]
+    assert conv["case_id"] is None
+    assert conv["title"] == "New conversation"
+
+    # 2. Appears in Recents (unassigned)
+    recents = client1.get("/conversations?unassigned_only=true").json()
+    assert any(c["id"] == conv_id for c in recents)
+
+    # 3. Contextual title is generated on first meaningful message
+    msg_res = client1.post(
+        f"/conversations/{conv_id}/messages",
+        json={"content": "Summarize this resume of junior clerk", "file_ids": []},
+    )
+    assert msg_res.status_code == 200
+    updated_conv = client1.get(f"/conversations/{conv_id}").json()
+    assert "Resume" in updated_conv["title"]
+
+    # 4. Rename chat
+    rename_res = client1.patch(f"/conversations/{conv_id}", json={"title": "Junior Clerk Candidate Profile"})
+    assert rename_res.status_code == 200
+    renamed = rename_res.json()
+    assert renamed["title"] == "Junior Clerk Candidate Profile"
+    assert renamed["is_manually_renamed"] is True
+
+    # 5. Pin and unpin
+    client1.post(f"/conversations/{conv_id}/pin", json={"is_pinned": True})
+    assert client1.get(f"/conversations/{conv_id}").json()["is_pinned"] is True
+    client1.post(f"/conversations/{conv_id}/unpin")
+    assert client1.get(f"/conversations/{conv_id}").json()["is_pinned"] is False
+
+    # 6. Create a Case and move this conversation into it
+    case = client1.post("/cases", json={"name": "Establishment Recruitment 2026", "section": "Establishment"}).json()
+    case_id = case["id"]
+
+    move_res = client1.post(f"/conversations/{conv_id}/move", json={"case_id": case_id})
+    assert move_res.status_code == 200
+    assert move_res.json()["case_id"] == case_id
+
+    # 7. Disappears from unassigned Recents
+    recents_after = client1.get("/conversations?unassigned_only=true").json()
+    assert not any(c["id"] == conv_id for c in recents_after)
+
+    # 8. Appears inside the selected Case
+    case_convs = client1.get(f"/cases/{case_id}/conversations").json()
+    assert any(c["id"] == conv_id for c in case_convs)
+
+    # 9. Remove from Case via /remove-from-case endpoint
+    remove_res = client1.post(f"/conversations/{conv_id}/remove-from-case")
+    assert remove_res.status_code == 200
+    assert remove_res.json()["case_id"] is None
+
+    # 10. Returns to normal Recents
+    recents_restored = client1.get("/conversations?unassigned_only=true").json()
+    assert any(c["id"] == conv_id for c in recents_restored)
+
+    # 11. Creating a normal New Chat does NOT inherit the case
+    new_chat = client1.post("/conversations", json={}).json()
+    assert new_chat["case_id"] is None
+
+
+def test_composer_multiline_and_empty_validation(case_mgmt_setup):
+    client1, _, _ = case_mgmt_setup
+
+    conv = client1.post("/conversations", json={}).json()
+
+    # Empty message should be rejected
+    empty_res = client1.post(f"/conversations/{conv['id']}/messages", json={"content": "", "file_ids": []})
+    assert empty_res.status_code == 422
+
+    # Multiline message should be accepted and processed cleanly
+    multiline_text = "Line 1: Scrutiny instruction\nLine 2: Check rules\nLine 3: Provide draft"
+    res = client1.post(f"/conversations/{conv['id']}/messages", json={"content": multiline_text, "file_ids": []})
+    assert res.status_code == 200
+
+    history = client1.get(f"/conversations/{conv['id']}/messages").json()
+    user_msg = next((m for m in history if m["role"] == "user"), None)
+    assert user_msg is not None
+    assert "Line 1" in user_msg["content"]
+    assert "Line 2" in user_msg["content"]
+
+
