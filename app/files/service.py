@@ -74,13 +74,14 @@ class FileService:
             "case_id": case_id,
         }
         if isinstance(self.database, PostgresDatabase):
+            clean_case_id = case_id.strip() if (case_id and case_id.strip()) else None
             with self.database.transaction(employee.employee_id) as connection:
                 row = connection.execute(
                     """
                     INSERT INTO files
                         (owner_employee_id, section, storage_backend, storage_path,
                          original_filename, content_type, size_bytes, sha256, synthetic, case_id)
-                    SELECT e.id, %s, 'local', %s, %s, %s, %s, %s, true, %s
+                    SELECT e.id, %s, 'local', %s, %s, %s, %s, %s, true, %s::uuid
                     FROM employees e
                     WHERE e.employee_id = %s
                     RETURNING id, created_at
@@ -88,7 +89,7 @@ class FileService:
                     (
                         employee.primary_section, storage_name, filename,
                         record["content_type"], len(content), record["sha256"],
-                        case_id, employee.employee_id,
+                        clean_case_id, employee.employee_id,
                     ),
                 ).fetchone()
                 file_uuid = row[0]
@@ -96,7 +97,7 @@ class FileService:
                     """
                     INSERT INTO file_extractions
                         (file_id, extractor_version, status, text, page_or_sheet_count)
-                    VALUES (%s, 'v1.0', 'complete', %s, 1)
+                    VALUES (%s::uuid, 'v1.0', 'complete', %s, 1)
                     """,
                     (file_uuid, extracted_text[:100_000]),
                 )
@@ -107,6 +108,7 @@ class FileService:
         return record
 
     def list(self, employee: Employee, case_id: str | None = None) -> list[dict]:
+        clean_case_id = case_id.strip() if (case_id and case_id.strip()) else None
         if isinstance(self.database, PostgresDatabase):
             with self.database.transaction(employee.employee_id) as connection:
                 rows = connection.execute(
@@ -117,10 +119,10 @@ class FileService:
                     FROM files f
                     JOIN employees e ON e.id = f.owner_employee_id
                     WHERE e.employee_id = %s
-                      AND (%s IS NULL OR f.case_id = %s::uuid)
+                      AND (%s::uuid IS NULL OR f.case_id = %s::uuid)
                     ORDER BY f.created_at DESC
                     """,
-                    (employee.employee_id, case_id, case_id),
+                    (employee.employee_id, clean_case_id, clean_case_id),
                 ).fetchall()
             return [
                 {"id": str(row[0]), "owner_id": employee.employee_id, "filename": row[1],
@@ -131,7 +133,7 @@ class FileService:
             ]
         return [
             item for item in self.files
-            if item["owner_id"] == employee.employee_id and (case_id is None or item.get("case_id") == case_id)
+            if item["owner_id"] == employee.employee_id and (clean_case_id is None or item.get("case_id") == clean_case_id)
         ]
 
     def owned(self, employee: Employee, file_id: str) -> dict | None:
@@ -152,7 +154,7 @@ class FileService:
                     FROM files f
                     JOIN employees e ON e.id = f.owner_employee_id
                     LEFT JOIN file_extractions fe ON fe.file_id = f.id
-                    WHERE f.id = %s
+                    WHERE f.id = %s::uuid
                     """,
                     (file_id,),
                 ).fetchone()

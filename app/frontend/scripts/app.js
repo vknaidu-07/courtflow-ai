@@ -176,89 +176,110 @@ function renderSidebarTree() {
   }
 
   // 2. RECENTS SECTION (Newest unassigned independent conversations first)
-  recentsList.replaceChildren(
-    ...unassignedConvs.map((conv) => renderConversationItem(conv))
-  );
+  if (unassignedConvs.length > 0) {
+    recentsList.replaceChildren(
+      ...unassignedConvs.map((conv) => renderConversationItem(conv))
+    );
+  } else {
+    const empty = document.createElement("div");
+    empty.className = "sidebar-empty-hint";
+    empty.textContent = "No recent chats";
+    recentsList.replaceChildren(empty);
+  }
 
   // 3. CASES SECTION
-  casesList.replaceChildren(
-    ...activeCases.map((cs) => {
-      const isExpanded = state.expandedCaseIds.has(cs.id);
-      const caseConvs = state.conversations.filter((c) => c.case_id === cs.id && !c.is_archived);
+  if (activeCases.length > 0) {
+    casesList.replaceChildren(
+      ...activeCases.map((cs) => {
+        const isExpanded = state.expandedCaseIds.has(cs.id);
+        const caseConvs = state.conversations.filter((c) => c.case_id === cs.id && !c.is_archived);
 
-      const caseItem = document.createElement("div");
-      caseItem.className = "case-item";
+        const caseItem = document.createElement("div");
+        caseItem.className = "case-item";
 
-      const caseRow = document.createElement("div");
-      caseRow.className = "case-row" + (state.viewMode === "case_workspace" && state.currentCaseId === cs.id ? " active" : "");
+        const caseRow = document.createElement("div");
+        caseRow.className = "case-row" + (state.viewMode === "case_workspace" && state.currentCaseId === cs.id ? " active" : "");
 
-      const expanderBtn = document.createElement("button");
-      expanderBtn.className = "case-expander";
-      expanderBtn.type = "button";
-      expanderBtn.textContent = isExpanded ? "▾" : "▸";
-      expanderBtn.title = isExpanded ? "Collapse Case" : "Expand Case";
-      expanderBtn.onclick = (e) => {
-        e.stopPropagation();
-        if (state.expandedCaseIds.has(cs.id)) {
-          state.expandedCaseIds.delete(cs.id);
-        } else {
-          state.expandedCaseIds.add(cs.id);
-        }
-        saveExpandedCases();
-        renderSidebarTree();
-      };
-
-      const icon = document.createElement("span");
-      icon.className = "case-icon";
-      icon.textContent = cs.is_pinned ? "📌" : "📁";
-
-      const name = document.createElement("span");
-      name.className = "case-name";
-      name.textContent = cs.name;
-      name.title = `${cs.name} (${cs.section})`;
-
-      const count = document.createElement("span");
-      count.className = "case-count";
-      count.textContent = caseConvs.length;
-
-      const menuBtn = document.createElement("button");
-      menuBtn.className = "case-menu-trigger";
-      menuBtn.type = "button";
-      menuBtn.textContent = "⋮";
-      menuBtn.title = "Case options";
-      menuBtn.onclick = (e) => {
-        e.stopPropagation();
-        showCaseMenu(e, cs);
-      };
-
-      caseRow.append(expanderBtn, icon, name, count, menuBtn);
-      caseRow.onclick = () => openCaseWorkspace(cs.id);
-      caseItem.appendChild(caseRow);
-
-      if (isExpanded) {
-        const subContainer = document.createElement("div");
-        subContainer.className = "case-sub-conversations";
-
-        const newInCase = document.createElement("button");
-        newInCase.className = "new-in-case-btn";
-        newInCase.type = "button";
-        newInCase.textContent = "+ New in Case";
-        newInCase.onclick = (e) => {
+        const expanderBtn = document.createElement("button");
+        expanderBtn.className = "case-expander";
+        expanderBtn.type = "button";
+        expanderBtn.textContent = isExpanded ? "▾" : "▸";
+        expanderBtn.title = isExpanded ? "Collapse Case" : "Expand Case";
+        expanderBtn.onclick = (e) => {
           e.stopPropagation();
-          createConversation(cs.id);
+          if (state.expandedCaseIds.has(cs.id)) {
+            state.expandedCaseIds.delete(cs.id);
+          } else {
+            state.expandedCaseIds.add(cs.id);
+          }
+          saveExpandedCases();
+          renderSidebarTree();
         };
-        subContainer.appendChild(newInCase);
 
-        caseConvs.forEach((conv) => {
-          subContainer.appendChild(renderConversationItem(conv));
-        });
+        const icon = document.createElement("span");
+        icon.className = "case-icon";
+        icon.textContent = cs.is_pinned ? "📌" : "📁";
 
-        caseItem.appendChild(subContainer);
-      }
+        const name = document.createElement("span");
+        name.className = "case-name";
+        name.textContent = cs.name;
+        name.title = `${cs.name} (${cs.section})`;
 
-      return caseItem;
-    })
-  );
+        const count = document.createElement("span");
+        count.className = "case-count";
+        count.textContent = caseConvs.length;
+
+        const menuBtn = document.createElement("button");
+        menuBtn.className = "case-menu-trigger";
+        menuBtn.type = "button";
+        menuBtn.textContent = "⋮";
+        menuBtn.title = "Case options";
+        menuBtn.onclick = (e) => {
+          e.stopPropagation();
+          showCaseMenu(e, cs);
+        };
+
+        caseRow.append(expanderBtn, icon, name, count, menuBtn);
+        caseRow.onclick = () => openCaseWorkspace(cs.id);
+        caseItem.appendChild(caseRow);
+
+        if (isExpanded) {
+          const subContainer = document.createElement("div");
+          subContainer.className = "case-sub-conversations";
+
+          const newInCase = document.createElement("button");
+          newInCase.className = "new-in-case-btn";
+          newInCase.type = "button";
+          newInCase.textContent = "+ New in Case";
+          newInCase.onclick = (e) => {
+            e.stopPropagation();
+            createConversation(cs.id);
+          };
+          subContainer.appendChild(newInCase);
+
+          if (caseConvs.length === 0) {
+            const noSub = document.createElement("div");
+            noSub.className = "sidebar-empty-hint";
+            noSub.textContent = "No conversations yet";
+            subContainer.appendChild(noSub);
+          } else {
+            caseConvs.forEach((conv) => {
+              subContainer.appendChild(renderConversationItem(conv));
+            });
+          }
+
+          caseItem.appendChild(subContainer);
+        }
+
+        return caseItem;
+      })
+    );
+  } else {
+    const empty = document.createElement("div");
+    empty.className = "sidebar-empty-hint";
+    empty.textContent = "No Cases yet";
+    casesList.replaceChildren(empty);
+  }
 
   // 4. ARCHIVED SECTION
   const hasArchived = archivedCases.length > 0 || archivedConvs.length > 0;
@@ -344,15 +365,29 @@ async function openCaseWorkspace(caseId) {
   $("chat-view").classList.add("hidden");
   $("case-workspace-view").classList.remove("hidden");
 
-  const [csRes, convsRes, docsRes] = await Promise.all([
-    api(`/cases/${caseId}`),
-    api(`/cases/${caseId}/conversations`),
-    api(`/cases/${caseId}/documents`),
-  ]);
+  let caseData = null;
+  let caseConvs = [];
+  let caseDocs = [];
 
-  const caseData = await csRes.json();
-  const caseConvs = await convsRes.json();
-  const caseDocs = await docsRes.json();
+  try {
+    const csRes = await api(`/cases/${caseId}`);
+    caseData = await csRes.json();
+  } catch (err) {
+    console.error("Could not load Case details:", err);
+    return;
+  }
+
+  try {
+    const [convsRes, docsRes] = await Promise.all([
+      api(`/cases/${caseId}/conversations`),
+      api(`/cases/${caseId}/documents`),
+    ]);
+    caseConvs = await convsRes.json();
+    caseDocs = await docsRes.json();
+  } catch (err) {
+    console.error("Could not load Case items:", err);
+  }
+
   state.activeCaseData = caseData;
 
   $("case-workspace-title").textContent = caseData.name;
@@ -442,6 +477,7 @@ function setCaseTab(tabName) {
 async function selectConversation(id) {
   state.conversationId = id;
   state.viewMode = "chat";
+  localStorage.setItem("courtflow_active_conv_id", id);
   cancelRename();
 
   $("case-workspace-view").classList.add("hidden");
@@ -481,6 +517,7 @@ async function createConversation(caseId = null) {
   });
   const item = await res.json();
   state.conversationId = item.id;
+  localStorage.setItem("courtflow_active_conv_id", item.id);
   state.viewMode = "chat";
 
   $("case-workspace-view").classList.add("hidden");
@@ -750,27 +787,28 @@ $("case-modal-form").onsubmit = async (e) => {
   };
 
   try {
+    let targetCaseId = caseId;
     if (mode === "edit" && caseId) {
       await api(`/cases/${caseId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      if (state.currentCaseId === caseId) {
-        await openCaseWorkspace(caseId);
-      }
     } else {
       const res = await (await api("/cases", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       })).json();
+      targetCaseId = res.id;
       state.expandedCaseIds.add(res.id);
       saveExpandedCases();
-      await openCaseWorkspace(res.id);
     }
     $("case-modal").classList.add("hidden");
     await loadAppData();
+    if (targetCaseId) {
+      await openCaseWorkspace(targetCaseId);
+    }
   } catch (err) {
     alert(`Could not save Case: ${err.message}`);
   }
@@ -1105,8 +1143,19 @@ $("login-form").onsubmit = async (event) => {
     $("workspace-view").classList.remove("hidden");
     await loadProfile();
     await loadAppData();
-    // Default to a clean normal independent chat
-    await createConversation(null);
+    const lastConvId = localStorage.getItem("courtflow_active_conv_id");
+    if (lastConvId && state.conversations.some((c) => c.id === lastConvId && !c.is_archived)) {
+      await selectConversation(lastConvId);
+    } else if (state.conversations.length > 0) {
+      const firstActive = state.conversations.find((c) => !c.case_id && !c.is_archived) || state.conversations.find((c) => !c.is_archived);
+      if (firstActive) {
+        await selectConversation(firstActive.id);
+      } else {
+        await createConversation(null);
+      }
+    } else {
+      await createConversation(null);
+    }
   } catch {
     $("login-error").textContent = "Unable to authenticate with those details.";
   }
@@ -1140,6 +1189,7 @@ $("toggle-archived").onclick = () => {
 };
 
 $("logout").onclick = async () => {
+  localStorage.removeItem("courtflow_active_conv_id");
   await api("/auth/logout", { method: "POST" });
   location.reload();
 };
@@ -1171,4 +1221,30 @@ if (renameInput) {
   };
 }
 
+async function initSession() {
+  try {
+    await loadProfile();
+    $("login-view").classList.add("hidden");
+    $("workspace-view").classList.remove("hidden");
+    await loadAppData();
+    const lastConvId = localStorage.getItem("courtflow_active_conv_id");
+    if (lastConvId && state.conversations.some((c) => c.id === lastConvId && !c.is_archived)) {
+      await selectConversation(lastConvId);
+    } else if (state.conversations.length > 0) {
+      const firstActive = state.conversations.find((c) => !c.case_id && !c.is_archived) || state.conversations.find((c) => !c.is_archived);
+      if (firstActive) {
+        await selectConversation(firstActive.id);
+      } else {
+        await createConversation(null);
+      }
+    } else {
+      await createConversation(null);
+    }
+  } catch {
+    $("login-view").classList.remove("hidden");
+    $("workspace-view").classList.add("hidden");
+  }
+}
+
 attachSuggestionListeners();
+initSession();

@@ -1181,6 +1181,14 @@ button:hover {
   transform: translateY(-1px);
 }
 
+.sidebar-empty-hint {
+  padding: 8px 12px;
+  font-size: 0.8rem;
+  color: #71717a;
+  font-style: italic;
+  user-select: none;
+}
+
 /* RESPONSIVE DESIGN */
 @media (max-width: 840px) {
   .workspace {

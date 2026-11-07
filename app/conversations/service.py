@@ -101,7 +101,7 @@ class ConversationService:
                     FROM conversations c
                     JOIN employees e ON e.id = c.owner_employee_id
                     LEFT JOIN cases cs ON cs.id = c.case_id
-                    WHERE c.id = %s AND e.employee_id = %s AND NOT c.is_deleted
+                    WHERE c.id = %s::uuid AND e.employee_id = %s AND NOT COALESCE(c.is_deleted, false)
                     """,
                     (conversation_id, employee.employee_id),
                 ).fetchone()
@@ -156,6 +156,7 @@ class ConversationService:
         pinned_only: bool = False,
     ) -> list[dict]:
         clean_q = query.strip().lower()
+        clean_case_id = case_id.strip() if (case_id and case_id.strip()) else None
         if isinstance(self.database, PostgresDatabase):
             with self.database.transaction(employee.employee_id) as connection:
                 sql = """
@@ -167,15 +168,15 @@ class ConversationService:
                     JOIN employees e ON e.id = c.owner_employee_id
                     LEFT JOIN cases cs ON cs.id = c.case_id
                     WHERE e.employee_id = %s
-                      AND NOT c.is_deleted
-                      AND (%s OR NOT (c.is_archived OR c.archived))
-                      AND (NOT %s OR (c.case_id IS NULL))
-                      AND (%s IS NULL OR c.case_id = %s::uuid)
-                      AND (NOT %s OR c.is_pinned = true)
-                      AND (%s = '' OR (c.title ILIKE %s OR EXISTS (
+                      AND NOT COALESCE(c.is_deleted, false)
+                      AND (%s::boolean OR NOT (COALESCE(c.is_archived, false) OR COALESCE(c.archived, false)))
+                      AND (NOT %s::boolean OR (c.case_id IS NULL))
+                      AND (%s::uuid IS NULL OR c.case_id = %s::uuid)
+                      AND (NOT %s::boolean OR COALESCE(c.is_pinned, false) = true)
+                      AND (%s::text = '' OR (c.title ILIKE %s OR EXISTS (
                           SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.content ILIKE %s
                       )))
-                    ORDER BY c.is_pinned DESC, COALESCE(c.last_message_at, c.updated_at) DESC
+                    ORDER BY COALESCE(c.is_pinned, false) DESC, COALESCE(c.last_message_at, c.updated_at) DESC
                 """
                 like_term = f"%{clean_q}%"
                 rows = connection.execute(
@@ -184,8 +185,8 @@ class ConversationService:
                         employee.employee_id,
                         include_archived,
                         unassigned_only,
-                        case_id,
-                        case_id,
+                        clean_case_id,
+                        clean_case_id,
                         pinned_only,
                         clean_q,
                         like_term,
@@ -253,21 +254,22 @@ class ConversationService:
 
     def move(self, employee: Employee, conversation_id: str, case_id: str | None) -> dict | None:
         now = utc_now()
+        clean_case_id = case_id.strip() if (case_id and case_id.strip()) else None
         if isinstance(self.database, PostgresDatabase):
             with self.database.transaction(employee.employee_id) as connection:
                 connection.execute(
                     """
                     UPDATE conversations c
-                    SET case_id = %s, updated_at = now()
+                    SET case_id = %s::uuid, updated_at = now()
                     FROM employees e
-                    WHERE c.id = %s AND c.owner_employee_id = e.id AND e.employee_id = %s
+                    WHERE c.id = %s::uuid AND c.owner_employee_id = e.id AND e.employee_id = %s
                     """,
-                    (case_id, conversation_id, employee.employee_id),
+                    (clean_case_id, conversation_id, employee.employee_id),
                 )
-                if case_id:
+                if clean_case_id:
                     connection.execute(
-                        "UPDATE cases SET last_activity_at = now(), updated_at = now() WHERE id = %s",
-                        (case_id,),
+                        "UPDATE cases SET last_activity_at = now(), updated_at = now() WHERE id = %s::uuid",
+                        (clean_case_id,),
                     )
             return self.owned(employee, conversation_id)
 
@@ -277,12 +279,12 @@ class ConversationService:
         )
         if not conv:
             return None
-        conv["case_id"] = case_id
+        conv["case_id"] = clean_case_id
         conv["updated_at"] = now
-        if case_id:
+        if clean_case_id:
             cases = self.database.collection("cases")
             for cs in cases:
-                if cs["id"] == case_id:
+                if cs["id"] == clean_case_id:
                     cs["last_activity_at"] = now
                     cs["updated_at"] = now
         return self.owned(employee, conversation_id)
@@ -296,7 +298,7 @@ class ConversationService:
                     UPDATE conversations c
                     SET is_pinned = %s, updated_at = now()
                     FROM employees e
-                    WHERE c.id = %s AND c.owner_employee_id = e.id AND e.employee_id = %s
+                    WHERE c.id = %s::uuid AND c.owner_employee_id = e.id AND e.employee_id = %s
                     """,
                     (is_pinned, conversation_id, employee.employee_id),
                 )
@@ -321,7 +323,7 @@ class ConversationService:
                     UPDATE conversations c
                     SET is_archived = %s, archived = %s, updated_at = now()
                     FROM employees e
-                    WHERE c.id = %s AND c.owner_employee_id = e.id AND e.employee_id = %s
+                    WHERE c.id = %s::uuid AND c.owner_employee_id = e.id AND e.employee_id = %s
                     """,
                     (is_archived, is_archived, conversation_id, employee.employee_id),
                 )
@@ -347,7 +349,7 @@ class ConversationService:
                     UPDATE conversations c
                     SET is_deleted = true, deleted_at = now(), updated_at = now()
                     FROM employees e
-                    WHERE c.id = %s AND c.owner_employee_id = e.id AND e.employee_id = %s
+                    WHERE c.id = %s::uuid AND c.owner_employee_id = e.id AND e.employee_id = %s
                     """,
                     (conversation_id, employee.employee_id),
                 )
@@ -373,7 +375,7 @@ class ConversationService:
                            m.completion_status, m.client_message_id
                     FROM messages m
                     JOIN employees e ON e.id = m.owner_employee_id
-                    WHERE m.conversation_id = %s AND e.employee_id = %s
+                    WHERE m.conversation_id = %s::uuid AND e.employee_id = %s
                     ORDER BY m.sequence_no
                     """,
                     (conversation_id, employee.employee_id),
@@ -399,9 +401,9 @@ class ConversationService:
                     INSERT INTO messages
                         (conversation_id, owner_employee_id, role, content, sequence_no,
                          completion_status)
-                    SELECT %s, e.id, %s, %s,
+                    SELECT %s::uuid, e.id, %s, %s,
                            COALESCE((SELECT max(sequence_no) + 1
-                                     FROM messages WHERE conversation_id = %s), 0),
+                                     FROM messages WHERE conversation_id = %s::uuid), 0),
                            CASE WHEN %s = 'assistant' THEN 'complete' ELSE 'complete' END
                     FROM employees e
                     WHERE e.employee_id = %s
@@ -416,7 +418,7 @@ class ConversationService:
                     """
                     UPDATE conversations c
                     SET updated_at = now(), last_message_at = now()
-                    WHERE c.id = %s
+                    WHERE c.id = %s::uuid
                     """,
                     (conversation_id,),
                 )
@@ -426,7 +428,7 @@ class ConversationService:
                     UPDATE cases cs
                     SET last_activity_at = now(), updated_at = now()
                     FROM conversations c
-                    WHERE c.id = %s AND cs.id = c.case_id
+                    WHERE c.id = %s::uuid AND cs.id = c.case_id
                     """,
                     (conversation_id,),
                 )
@@ -479,7 +481,7 @@ class ConversationService:
                         title_generated_at = NOW(),
                         updated_at = NOW()
                     FROM employees e
-                    WHERE c.id = %s
+                    WHERE c.id = %s::uuid
                       AND c.owner_employee_id = e.id
                       AND e.employee_id = %s
                       AND (c.title_source <> 'manual' OR %s = 'manual')

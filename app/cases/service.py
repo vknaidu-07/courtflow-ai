@@ -187,11 +187,11 @@ class CaseService:
                            c.reference_number, c.priority, c.status, c.is_pinned,
                            c.is_archived, c.is_deleted, c.created_at, c.updated_at,
                            c.last_activity_at,
-                           (SELECT count(*) FROM conversations cv WHERE cv.case_id = c.id AND NOT cv.is_deleted) AS conv_count,
+                           (SELECT count(*) FROM conversations cv WHERE cv.case_id = c.id AND NOT COALESCE(cv.is_deleted, false)) AS conv_count,
                            (SELECT count(*) FROM files f WHERE f.case_id = c.id) AS file_count
                     FROM cases c
                     JOIN employees e ON e.id = c.owner_employee_id
-                    WHERE c.id = %s AND e.employee_id = %s AND NOT c.is_deleted
+                    WHERE c.id = %s::uuid AND e.employee_id = %s AND NOT COALESCE(c.is_deleted, false)
                     """,
                     (case_id, employee.employee_id),
                 ).fetchone()
@@ -285,7 +285,7 @@ class CaseService:
                     UPDATE cases c
                     SET {set_clause}
                     FROM employees e
-                    WHERE c.id = %s AND c.owner_employee_id = e.id AND e.employee_id = %s
+                    WHERE c.id = %s::uuid AND c.owner_employee_id = e.id AND e.employee_id = %s
                     """,
                     params,
                 )
@@ -327,7 +327,7 @@ class CaseService:
                     UPDATE cases c
                     SET is_deleted = true, deleted_at = now(), updated_at = now()
                     FROM employees e
-                    WHERE c.id = %s AND c.owner_employee_id = e.id AND e.employee_id = %s
+                    WHERE c.id = %s::uuid AND c.owner_employee_id = e.id AND e.employee_id = %s
                     """,
                     (case_id, employee.employee_id),
                 )
@@ -337,7 +337,7 @@ class CaseService:
                     UPDATE conversations c
                     SET case_id = NULL, updated_at = now()
                     FROM employees e
-                    WHERE c.case_id = %s AND c.owner_employee_id = e.id AND e.employee_id = %s
+                    WHERE c.case_id = %s::uuid AND c.owner_employee_id = e.id AND e.employee_id = %s
                     """,
                     (case_id, employee.employee_id),
                 )
@@ -366,7 +366,7 @@ class CaseService:
                     UPDATE cases c
                     SET last_activity_at = now(), updated_at = now()
                     FROM employees e
-                    WHERE c.id = %s AND c.owner_employee_id = e.id AND e.employee_id = %s
+                    WHERE c.id = %s::uuid AND c.owner_employee_id = e.id AND e.employee_id = %s
                     """,
                     (case_id, employee.employee_id),
                 )
