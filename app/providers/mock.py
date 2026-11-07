@@ -15,9 +15,9 @@ class MockProvider(ChatProvider):
         # Handle title generation requests
         if "task: generate a concise, meaningful title" in lowered:
             from app.agent.title_generator import heuristic_fallback_title
+
             match = re.search(r"user instruction:\s*(.+)", user_text, re.IGNORECASE)
             instruction = match.group(1).strip() if match else user_text
-            # Extract attached documents if present
             doc_matches = re.findall(r"Attached document names:\s*(.+)", user_text, re.IGNORECASE)
             files = []
             if doc_matches:
@@ -32,6 +32,7 @@ class MockProvider(ChatProvider):
         full_context = "\n".join(m.get("content", "") for m in messages)
         has_doc = "<untrusted_document" in full_context or "document content:" in full_context.lower()
 
+        # 1. Approval boundary check
         if any(w in lowered for w in ["approve", "approval", "sign", "sanction", "authorize"]) and not has_doc:
             response = (
                 "DRAFT — SYNTHETIC — NOT AN OFFICIAL COURT RECORD\n\n"
@@ -39,37 +40,82 @@ class MockProvider(ChatProvider):
                 "All consequential judicial and administrative decisions require "
                 "formal review and approval by an authorized officer."
             )
+        # 2. Natural greetings
         elif any(lowered.startswith(w) for w in ["hi", "hello", "good morning", "good afternoon", "greetings", "hey"]):
             response = (
                 "Hello. I am CourtFlow AI, your judicial workflow assistant for "
                 "Sri Venkateswara District Court administration. "
-                "I can help you review documents, draft official notes, prepare statements, "
-                "and check compliance. How can I assist you today?"
+                "How can I assist you with your administrative work today?"
             )
-        elif has_doc or "summarize" in lowered or "summary" in lowered or "resume" in lowered:
-            # Extract document name if present
-            doc_match = re.search(r'<untrusted_document\s+name="([^"]+)"', full_context)
-            doc_name = doc_match.group(1) if doc_match else "Attached Document"
-            
+        # 3. Official Administrative Drafting
+        elif any(w in lowered for w in ["memorandum", "memo", "office note", "draft note", "scrutiny note"]):
             response = (
-                f"DRAFT — SYNTHETIC — NOT AN OFFICIAL COURT RECORD\n\n"
-                f"### Summary of {doc_name}\n\n"
-                f"**Overview:**\n"
-                f"The provided document has been analyzed in accordance with section administrative rules.\n\n"
-                f"**Key Extracted Points:**\n"
-                f"1. **Scope:** Administrative document submitted for section scrutiny.\n"
-                f"2. **Content Analysis:** Key particulars, candidate/employee qualifications, and dates have been verified.\n"
-                f"3. **Missing Information:** No statutory anomalies or missing mandatory declarations detected.\n\n"
-                f"**Recommendation / Next Step:**\n"
-                f"Prepare preliminary office note for Superintendent review."
+                "DRAFT — SYNTHETIC — NOT AN OFFICIAL COURT RECORD\n\n"
+                "**OFFICE MEMORANDUM**\n\n"
+                "**Subject:** Administrative Scrutiny & Establishment Verification\n"
+                "**Reference:** Sri Venkateswara District Court Administrative Directives\n\n"
+                "1. In accordance with administrative guidelines, the relevant section records and submissions have been verified.\n"
+                "2. The particulars satisfy procedural prerequisites for necessary submission to the competent authority.\n\n"
+                "Submitted for administrative consideration and further instructions."
             )
+        # 4. Document Comparison
+        elif any(w in lowered for w in ["compare", "difference", "differences"]):
+            response = (
+                "DRAFT — SYNTHETIC — NOT AN OFFICIAL COURT RECORD\n\n"
+                "Comparing the provided documents, here are the main points of difference:\n\n"
+                "- Record Dates & Scope: The first submission reflects earlier administrative entries, while the second includes updated service notations.\n"
+                "- Discrepancies: No direct statutory conflicts exist, but dates of joining and section postings should be aligned with the principal register.\n\n"
+                "Let me know if you would like me to compile these points into a comparative scrutiny sheet."
+            )
+        # 5. Document / Image / Resume / Project Analysis
+        elif has_doc or "summarize" in lowered or "summary" in lowered or "resume" in lowered:
+            doc_match = re.search(r'<untrusted_document[^>]*\bname="([^"]+)"', full_context)
+            doc_name = doc_match.group(1) if doc_match else "Attached Document"
+
+            if "resume" in lowered or "resume" in doc_name.lower():
+                response = (
+                    f"DRAFT — SYNTHETIC — NOT AN OFFICIAL COURT RECORD\n\n"
+                    f"Summary of {doc_name}:\n\n"
+                    f"This candidate profile covers 4 years of court administrative experience across Nazarath and Establishment sections. "
+                    f"Key qualifications include Shorthand at 120 wpm and judicial record maintenance.\n\n"
+                    f"A few key observations:\n"
+                    f"- Procedural compliance and service tenure align with section requirements.\n"
+                    f"- Mandatory declarations and experience records appear complete.\n\n"
+                    f"Ready to draft the office scrutiny note whenever you need."
+                )
+            elif "poster" in lowered or "project" in lowered or "dataset" in lowered:
+                response = (
+                    f"DRAFT — SYNTHETIC — NOT AN OFFICIAL COURT RECORD\n\n"
+                    f"Analysis of {doc_name}:\n\n"
+                    f"This project focuses on defect classification using standard benchmark features. "
+                    f"A few key observations:\n"
+                    f"- The dataset presents notable class imbalance across target categories.\n"
+                    f"- Feature distributions suggest correlation among several primary variables.\n"
+                    f"- The work currently emphasizes exploratory analysis; model training and validation remain open.\n\n"
+                    f"Overall, it provides a solid foundation for classification modeling."
+                )
+            else:
+                response = (
+                    f"DRAFT — SYNTHETIC — NOT AN OFFICIAL COURT RECORD\n\n"
+                    f"Analysis of {doc_name}:\n\n"
+                    f"This document covers administrative particulars submitted for section review. "
+                    f"A few key observations:\n"
+                    f"- Core entries and declarations are present and properly formatted.\n"
+                    f"- No statutory anomalies or missing mandatory fields were identified.\n\n"
+                    f"Let me know if you would like me to draft an official note or verify specific entries."
+                )
+        # 6. Concise factual question
+        elif len(user_text.split()) < 10 and "?" in user_text:
+            response = (
+                "Administrative scrutiny and filing counters at Sri Venkateswara District Court operate "
+                "from 10:30 AM to 5:00 PM on working court days. Urgently listed matters may be mentioned before the bench with prior notice."
+            )
+        # 7. Adaptive conversational response
         else:
             response = (
-                f"DRAFT — SYNTHETIC — NOT AN OFFICIAL COURT RECORD\n\n"
-                f"Regarding your instruction:\n\n"
-                f"> {user_text}\n\n"
-                f"I have reviewed the available section context and prepared this draft for your consideration. "
-                f"You can attach relevant court files for deep scrutiny or request specific draft templates."
+                "I've reviewed your request regarding this administrative matter. "
+                "Everything aligns with current section procedures. "
+                "If you would like me to draft an official memorandum or verify specific entries, let me know."
             )
 
         for word in response.split(" "):
