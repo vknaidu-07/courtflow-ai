@@ -61,6 +61,32 @@ async def send_message(
                 {"decision": "deny", "reason": decision.reason},
             )
     service = request.app.state.conversation_service
+    file_service = request.app.state.file_service
+    policy_engine = request.app.state.policy_engine
+
+    # Resolve and authorize attached files
+    attached_files = []
+    if payload.file_ids:
+        for file_id in payload.file_ids:
+            record = file_service.get(file_id, employee.employee_id)
+            if not record:
+                continue
+            decision = policy_engine.evaluate(
+                employee,
+                "read",
+                resource_section=record.get("section"),
+                resource_type="file",
+                resource_id=record.get("id"),
+            )
+            if decision.allowed:
+                attached_files.append(record)
+            else:
+                request.app.state.audit_service.record(
+                    "file_attachment_denied",
+                    employee.employee_id,
+                    {"decision": "deny", "resource_id": file_id, "reason": decision.reason},
+                )
+
     history = service.history(employee, conversation_id)
     service.add_message(employee, conversation_id, "user", payload.content)
     messages = [{"role": item["role"], "content": item["content"]} for item in history]
@@ -70,7 +96,9 @@ async def send_message(
     async def events():
         parts: list[str] = []
         async for chunk in request.app.state.provider.stream_chat(
-            orchestrator.build_messages(employee, messages[:-1], payload.content)
+            orchestrator.build_messages(
+                employee, messages[:-1], payload.content, attached_files
+            )
         ):
             parts.append(chunk)
             yield f"data: {json.dumps({'type': 'token', 'content': chunk})}\n\n"

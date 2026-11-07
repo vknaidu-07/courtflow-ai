@@ -38,6 +38,10 @@ button:hover { background: var(--bronze); transform: translateY(-1px); }
 .message.user { margin-left: auto; border-left: 0; border-right: 3px solid var(--slate); }
 .message-label { display: block; font: 700 .68rem Arial, sans-serif; color: var(--slate); letter-spacing: .1em; margin-bottom: 8px; }
 .composer { max-width: 900px; width: 100%; margin: 0 auto; padding: 16px 24px 28px; }
+.attachment-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; background: #e3ded2; border-radius: 14px; font: 600 .75rem Arial, sans-serif; color: var(--charcoal); }
+.chip-remove { background: none; border: none; padding: 0 4px; color: var(--slate); font-weight: bold; cursor: pointer; line-height: 1; }
+.chip-remove:hover { color: var(--red); transform: none; background: none; }
 .composer-actions { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
 .composer-actions button { margin-left: auto; }
 .attach { margin: 0; color: var(--bronze); cursor: pointer; }

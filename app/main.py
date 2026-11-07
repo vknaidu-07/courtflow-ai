@@ -23,7 +23,9 @@ from app.conversations.routes import router as conversations_router
 from app.conversations.service import ConversationService
 from app.files.routes import router as files_router
 from app.files.service import FileService
+from app.providers.base import ChatProvider
 from app.providers.mock import MockProvider
+from app.providers.openai_compatible import OpenAICompatibleProvider
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 from app.repositories.postgres import PostgresDatabase
@@ -42,7 +44,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
-def create_app(database=None, clock: Clock | None = None) -> FastAPI:
+def create_app(database=None, clock: Clock | None = None, provider: ChatProvider | None = None) -> FastAPI:
     configure_logging()
     settings = get_settings()
     if database is None:
@@ -68,7 +70,20 @@ def create_app(database=None, clock: Clock | None = None) -> FastAPI:
     app.state.policy_engine = PolicyEngine(app.state.audit_service, clock)
     app.state.auth_service = AuthService(app.state.audit_service, employee_repository)
     app.state.session_service = SessionService(database, settings, session_repository, clock)
-    app.state.provider = MockProvider()
+    if provider is not None:
+        app.state.provider = provider
+    elif (
+        isinstance(database, PostgresDatabase)
+        and settings.free_llm_api_key
+        and settings.free_llm_base_url
+    ):
+        app.state.provider = OpenAICompatibleProvider(
+            base_url=settings.free_llm_base_url,
+            api_key=settings.free_llm_api_key,
+            model=settings.free_llm_model,
+        )
+    else:
+        app.state.provider = MockProvider()
     app.state.conversation_service = ConversationService(database)
     app.state.file_service = FileService(database, Path("storage"))
     app.add_exception_handler(AuthenticationError, authentication_error_handler)

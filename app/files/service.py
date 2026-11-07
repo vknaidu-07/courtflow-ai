@@ -85,7 +85,16 @@ class FileService:
                         employee.employee_id,
                     ),
                 ).fetchone()
-            record["id"] = str(row[0])
+                file_uuid = row[0]
+                connection.execute(
+                    """
+                    INSERT INTO file_extractions
+                        (file_id, extractor_version, status, text, page_or_sheet_count)
+                    VALUES (%s, 'v1.0', 'complete', %s, 1)
+                    """,
+                    (file_uuid, extracted_text[:100_000]),
+                )
+            record["id"] = str(file_uuid)
             record["created_at"] = row[1]
             return record
         self.files.append(record)
@@ -128,25 +137,42 @@ class FileService:
             with self.database.transaction(employee_id) as connection:
                 row = connection.execute(
                     """
-                    SELECT f.original_filename, f.storage_path, f.content_type,
-                           f.section, f.classification, e.employee_id
+                    SELECT f.id, f.original_filename, f.storage_path, f.content_type,
+                           f.section, f.classification, e.employee_id, fe.text
                     FROM files f
                     JOIN employees e ON e.id = f.owner_employee_id
+                    LEFT JOIN file_extractions fe ON fe.file_id = f.id
                     WHERE f.id = %s
                     """,
                     (file_id,),
                 ).fetchone()
             if row is None:
                 return None
+            storage_path = self.storage_root / row[2]
+            text = row[7]
+            if not text and storage_path.exists():
+                try:
+                    text = extract_text(storage_path, storage_path.suffix.lower())
+                except Exception:
+                    text = ""
             return {
-                "id": file_id, "owner_id": row[5],
-                "filename": row[0], "storage_name": row[1], "content_type": row[2],
-                "section": row[3], "classification": row[4],
+                "id": str(row[0]), "owner_id": row[6],
+                "filename": row[1], "storage_name": row[2], "content_type": row[3],
+                "section": row[4], "classification": row[5],
+                "extracted_text": text or "",
             }
-        return next(
+        item = next(
             (
                 item for item in self.files
                 if item["id"] == file_id
             ),
             None,
         )
+        if item and "extracted_text" not in item:
+            storage_path = self.storage_root / item.get("storage_name", "")
+            if storage_path.exists():
+                try:
+                    item["extracted_text"] = extract_text(storage_path, storage_path.suffix.lower())
+                except Exception:
+                    item["extracted_text"] = ""
+        return item

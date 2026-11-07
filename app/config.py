@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     )
     cookie_secure: bool = Field(default=False, validation_alias="COOKIE_SECURE")
     seed_dev_password: str | None = Field(default=None, validation_alias="SEED_DEV_PASSWORD")
+    free_llm_api_key: str | None = Field(default=None, validation_alias="FREE_LLM_API_KEY")
+    free_llm_base_url: str | None = Field(default=None, validation_alias="FREE_LLM_BASE_URL")
+    free_llm_model: str = Field(default="gpt-4o-mini", validation_alias="FREE_LLM_MODEL")
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @field_validator("app_env")

@@ -1,4 +1,4 @@
-const state = { conversationId: null };
+const state = { conversationId: null, pendingFiles: [] };
 const $ = (id) => document.getElementById(id);
 
 async function api(path, options = {}) {
@@ -19,6 +19,27 @@ function renderMessage(role, content) {
   $("messages").append(wrapper);
   wrapper.scrollIntoView({ behavior: "smooth", block: "end" });
   return body;
+}
+
+function renderChips() {
+  const container = $("attachment-chips");
+  if (!container) return;
+  container.replaceChildren(...state.pendingFiles.map((file, idx) => {
+    const chip = document.createElement("div");
+    chip.className = "chip";
+    chip.textContent = `📎 ${file.filename}`;
+    const removeBtn = document.createElement("button");
+    removeBtn.className = "chip-remove";
+    removeBtn.type = "button";
+    removeBtn.textContent = "✕";
+    removeBtn.onclick = () => {
+      state.pendingFiles.splice(idx, 1);
+      renderChips();
+      if (state.pendingFiles.length === 0) $("file-status").textContent = "";
+    };
+    chip.appendChild(removeBtn);
+    return chip;
+  }));
 }
 
 async function loadProfile() {
@@ -67,25 +88,53 @@ $("login-form").onsubmit = async (event) => {
 
 $("new-conversation").onclick = createConversation;
 $("logout").onclick = async () => { await api("/auth/logout", { method: "POST" }); location.reload(); };
-document.querySelectorAll(".suggestions button").forEach((button) => { button.onclick = () => { $("message-input").value = button.textContent; $("message-input").focus(); }; });
+document.querySelectorAll(".suggestions button").forEach((button) => {
+  button.onclick = () => {
+    $("message-input").value = button.textContent;
+    $("message-input").focus();
+  };
+});
+
 $("file-input").onchange = async () => {
   const file = $("file-input").files[0];
   if (!file) return;
   const form = new FormData();
   form.append("upload", file);
-  $("file-status").textContent = "Uploading…";
-  try { await api("/files", { method: "POST", body: form }); $("file-status").textContent = `${file.name} attached`; }
-  catch (error) { $("file-status").textContent = error.message; }
+  $("file-status").textContent = "Uploading & extracting…";
+  try {
+    const res = await (await api("/files", { method: "POST", body: form })).json();
+    state.pendingFiles.push({ id: res.id, filename: res.filename || file.name });
+    renderChips();
+    $("file-status").textContent = `${file.name} attached`;
+    $("file-input").value = "";
+  } catch (error) {
+    $("file-status").textContent = error.message;
+  }
 };
+
 $("composer").onsubmit = async (event) => {
   event.preventDefault();
   if (!state.conversationId) await createConversation();
   const content = $("message-input").value.trim();
   if (!content) return;
   $("message-input").value = "";
-  renderMessage("user", content);
+
+  const fileIds = state.pendingFiles.map((f) => f.id);
+  const fileNames = state.pendingFiles.map((f) => f.filename);
+  state.pendingFiles = [];
+  renderChips();
+  $("file-status").textContent = "";
+
+  const userDisplay = fileNames.length > 0 ? `${content}\n\n[Attached: ${fileNames.join(", ")}]` : content;
+  renderMessage("user", userDisplay);
+
   const assistant = renderMessage("assistant", "");
-  const response = await api(`/conversations/${state.conversationId}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content }) });
+  const response = await api(`/conversations/${state.conversationId}/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content, file_ids: fileIds }),
+  });
+
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   while (true) {
