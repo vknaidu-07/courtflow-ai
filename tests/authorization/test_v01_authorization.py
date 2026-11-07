@@ -52,7 +52,7 @@ def _employee(
 @pytest.fixture
 def client(tmp_path):
     clock = FrozenClock(datetime(2026, 11, 4, 12, tzinfo=timezone.utc))
-    app = create_app(clock=clock)
+    app = create_app(InMemoryDatabase(), clock=clock)
     app.state.file_service.storage_root = tmp_path
     employees = [
         _employee("SIM-EMP005", "Junior Assistant", "Establishment", "junior_assistant"),

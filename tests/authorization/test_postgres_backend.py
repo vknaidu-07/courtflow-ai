@@ -61,6 +61,10 @@ def test_postgres_file_rls_is_section_scoped(postgres):
     counts = {}
     for employee_id, employee_uuid in employees.items():
         with postgres.transaction():
+            try:
+                postgres.execute("SET ROLE courtflow_app")
+            except Exception:
+                pass
             postgres.execute(
                 "SELECT set_config('app.employee_id', %s, true)",
                 (str(employee_uuid),),
