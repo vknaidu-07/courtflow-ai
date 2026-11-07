@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
 from app.auth.routes import get_current_employee
@@ -18,14 +18,20 @@ def list_files(
 
 
 @router.post("")
+@router.post("/upload")
 async def upload_file(
     request: Request,
-    upload: UploadFile = File(...),
-    case_id: str | None = None,
+    upload: UploadFile | None = File(None),
+    file: UploadFile | None = File(None),
+    case_id: str | None = Form(None),
     employee: Employee = Depends(get_current_employee),
 ) -> dict:
+    target = upload or file
+    if target is None:
+        raise HTTPException(status_code=400, detail="No file provided")
+    actual_case_id = case_id or request.query_params.get("case_id")
     try:
-        return await request.app.state.file_service.save(employee, upload, case_id=case_id)
+        return await request.app.state.file_service.save(employee, target, case_id=actual_case_id)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
