@@ -95,3 +95,4 @@ flowchart TD
    - Document summarization reflects real extracted text.
    - Follow-up retains document context.
    - Provider errors surface gracefully.
+

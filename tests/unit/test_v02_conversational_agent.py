@@ -134,3 +134,4 @@ def test_v02_cross_section_attachment_is_denied_and_audited(test_setup):
         and e.get("decision") == "deny"
     ]
     assert len(denied_events) >= 1
+

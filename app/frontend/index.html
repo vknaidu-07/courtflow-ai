@@ -46,21 +46,23 @@
           <p class="eyebrow">BEGIN WITH AN INSTRUCTION</p>
           <h2>The conversation is your workspace.</h2>
           <div class="suggestions">
-            <button>Identify missing information</button>
-            <button>Prepare a draft office note</button>
-            <button>Summarise a set of records</button>
+            <button type="button">Identify missing information</button>
+            <button type="button">Prepare a draft office note</button>
+            <button type="button">Summarise a set of records</button>
           </div>
         </div>
       </div>
-      <form class="composer" id="composer">
-        <div id="attachment-chips" class="attachment-chips"></div>
-        <textarea id="message-input" rows="3" placeholder="Describe the work you want to prepare…" required></textarea>
-        <div class="composer-actions">
-          <label class="attach">Attach file <input id="file-input" type="file" accept=".txt,.pdf,.docx,.xlsx"></label>
-          <span id="file-status" class="muted"></span>
-          <button type="submit">Send instruction</button>
-        </div>
-      </form>
+      <div class="composer-wrapper">
+        <form class="composer" id="composer">
+          <div id="attachment-chips" class="attachment-chips"></div>
+          <textarea id="message-input" rows="1" placeholder="Describe the work you want to prepare…" required></textarea>
+          <div class="composer-actions">
+            <label class="attach">Attach file <input id="file-input" type="file" accept=".txt,.pdf,.docx,.xlsx"></label>
+            <span id="file-status" class="muted"></span>
+            <button type="submit">Send instruction</button>
+          </div>
+        </form>
+      </div>
     </section>
   </main>
   <script src="/static/scripts/app.js"></script>

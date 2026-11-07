@@ -76,3 +76,4 @@ class OpenAICompatibleProvider(ChatProvider):
             yield f"\n[AI Provider Timeout: Request to model '{self.model}' timed out after {self.timeout}s.]"
         except httpx.RequestError as exc:
             yield f"\n[AI Provider Connection Error: Could not reach {self.endpoint} ({exc})]"
+
