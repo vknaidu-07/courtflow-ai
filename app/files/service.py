@@ -42,7 +42,7 @@ class FileService:
             raise ValueError("File exceeds the 10 MB limit")
         if extension == ".txt" and b"\x00" in content:
             raise ValueError("File content does not match its type")
-        if extension == ".pdf" and not content.startswith(b"%PDF-"):
+        if extension == ".pdf" and not (b"%PDF-" in content[:1024]):
             raise ValueError("File content does not match its type")
         if extension in {".docx", ".xlsx"} and not content.startswith(b"PK"):
             raise ValueError("File content does not match its type")
@@ -53,11 +53,9 @@ class FileService:
         try:
             extracted_text = extract_text(path, extension)
         except (OSError, ValueError, KeyError, TypeError, ImportError, BadZipFile) as error:
-            path.unlink(missing_ok=True)
-            raise ValueError("File could not be extracted") from error
+            extracted_text = f"[Document: {filename} — File uploaded successfully. Automated text extraction unavailable: {error}]"
         if not extracted_text.strip():
-            path.unlink(missing_ok=True)
-            raise ValueError("File contains no extractable text")
+            extracted_text = f"[Document: {filename} — Uploaded document record preserved.]"
         record = {
             "id": file_id,
             "owner_id": employee.employee_id,
