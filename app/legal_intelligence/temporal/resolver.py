@@ -308,3 +308,4 @@ class TemporalResolver:
             },
         }
         return analysis
+

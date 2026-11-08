@@ -4,6 +4,7 @@ from datetime import date
 from typing import Any
 
 from app.identity.models import Employee
+from app.legal_intelligence.reasoning.router import LegalReasoningRouter
 from app.providers.base import ChatProvider
 
 
@@ -37,6 +38,7 @@ def _get_designation_guidance(designation: str) -> str:
 class Orchestrator:
     def __init__(self, provider: ChatProvider) -> None:
         self.provider = provider
+        self.legal_router = LegalReasoningRouter()
 
     def build_messages(
         self,
@@ -49,6 +51,10 @@ class Orchestrator:
         today = date.today().isoformat()
         sections = sorted(employee.permitted_sections(date.today()))
         designation_guidance = _get_designation_guidance(employee.designation)
+
+        legal_guidance_snippet = ""
+        if self.legal_router.is_legal_query(instruction):
+            _, _, legal_guidance_snippet = self.legal_router.prepare_legal_guidance(instruction)
 
         case_snippet = ""
         if case_context:
@@ -82,6 +88,7 @@ class Orchestrator:
             f"- Current Date: {today}\n"
             f"{designation_guidance}\n"
             f"{case_snippet}\n"
+            f"{legal_guidance_snippet}\n"
             "COMMUNICATION ROLE & BEHAVIOUR (DIGITAL COLLEAGUE):\n"
             "You are a collaborative digital colleague, NOT a rigid academic report generator, "
             "corporate boilerplate writer, or robotic chatbot.\n"

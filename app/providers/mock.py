@@ -32,8 +32,28 @@ class MockProvider(ChatProvider):
         full_context = "\n".join(m.get("content", "") for m in messages)
         has_doc = "<untrusted_document" in full_context or "document content:" in full_context.lower()
 
-        # 1. Approval boundary check
-        if any(w in lowered for w in ["approve", "approval", "sign", "sanction", "authorize"]) and not has_doc:
+        # 1. Legal Intelligence & Transition Queries (e.g. CF-LEGAL-001)
+        if any(w in lowered for w in ["15 june 2024", "temporal", "cf-legal-001", "which law applies", "transition"]) and any(w in lowered for w in ["bns", "bnss", "ipc", "crpc", "law", "offence", "fir"]):
+            response = (
+                "## Legal Research Analysis: Temporal Applicability\n\n"
+                "### 1. Material Facts & Timeline\n"
+                "- Alleged Offence Date: 15 June 2024 (prior to 1 July 2024 commencement)\n"
+                "- FIR Registration Date: 5 July 2024 (subsequent to commencement)\n\n"
+                "### 2. Substantive Liability\n"
+                "Substantive criminal liability is governed strictly by the **Indian Penal Code, 1860** (Act 45 of 1860).\n"
+                "Under **Article 20(1)** of the Constitution of India, no person can be convicted or penalized under an ex post facto penal law. "
+                "Furthermore, **Section 358(2)** of the Bharatiya Nyaya Sanhita, 2023 expressly saves liabilities and penalties incurred under the repealed IPC.\n\n"
+                "### 3. Procedural Law & Investigation\n"
+                "The investigation and FIR registration are governed by the **Bharatiya Nagarik Suraksha Sanhita, 2023** (Act 46 of 2023).\n"
+                "Under **Section 531(2)(a)** of the BNSS 2023, the savings clause applies strictly where an inquiry, trial, or investigation was "
+                "pending immediately before 1 July 2024. Because no investigation was pending as of 1 July 2024, the subsequent FIR and investigation follow BNSS 2023.\n\n"
+                "### 4. Evidentiary Law\n"
+                "Evidentiary procedure for proceedings instituted after 1 July 2024 is governed by the **Bharatiya Sakshya Adhiniyam, 2023**, "
+                "subject to accrued rights saved under Section 170(2).\n\n"
+                "Research aid — verify against official sources before reliance. Not legal advice."
+            )
+        # 2. Approval boundary check
+        elif any(w in lowered for w in ["approve", "approval", "sign", "sanction", "authorize"]) and not has_doc:
             response = (
                 "DRAFT — SYNTHETIC — NOT AN OFFICIAL COURT RECORD\n\n"
                 "I cannot approve, sign, or sanction official records. "

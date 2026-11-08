@@ -58,3 +58,4 @@ Telangana and Andhra Pradesh share a pre-2014 unified High Court history (High C
 | SC Judgment Texts | ✅ Available | ✅ Pre-chunked | ✅ Canonical PDF | ⚠️ Reference only |
 | AP High Court Texts | ✅ Available | ✅ Available | ❌ N/A | ⚠️ Reference only |
 | Offline / Air-Gapped | ✅ Full Parquet | ⚠️ Vector needs API | ✅ Local PDF | ✅ **Fully Offline** |
+

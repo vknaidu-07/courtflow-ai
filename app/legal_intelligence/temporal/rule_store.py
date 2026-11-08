@@ -258,3 +258,4 @@ class TemporalRuleStore:
                 notes="Non-negotiable constitutional limitation applicable to all criminal proceedings in India.",
             )
         )
+

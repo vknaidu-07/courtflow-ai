@@ -48,3 +48,4 @@ We adopt a strictly budgeted pilot subset focused on the district judiciary in A
 ## 3. Review Gates
 
 Full-corpus expansion (expanding to other High Courts like Delhi, Bombay, Madras) will only be triggered after the evaluation engine reports > 90% accuracy on the Stage 1 Gold Set within the pilot jurisdiction.
+

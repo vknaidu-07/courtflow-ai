@@ -45,3 +45,4 @@ We adopt a three-tier retrieval and privacy strategy:
   - Immunity to provider downtime or rate limits.
 - **Negative:**
   - Cannot immediately leverage the pre-indexed 463 GB Voyage vector database without external calls; requires our own index for the AP/SC pilot subset.
+

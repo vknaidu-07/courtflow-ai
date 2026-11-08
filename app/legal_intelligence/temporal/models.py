@@ -111,3 +111,4 @@ class TemporalResolutionReport:
             "verification_status": self.verification_status,
             "disclaimer": self.disclaimer,
         }
+

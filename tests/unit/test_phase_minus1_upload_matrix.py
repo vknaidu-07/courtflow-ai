@@ -188,3 +188,4 @@ def test_phase_minus1_multiple_files_and_alias(test_setup):
     ]
     response_text = "".join(tokens)
     assert len(response_text) > 0
+
