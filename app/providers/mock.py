@@ -10,7 +10,11 @@ class MockProvider(ChatProvider):
 
     async def stream_chat(self, messages: list[dict[str, str]]) -> AsyncIterator[str]:
         user_text = messages[-1]["content"] if messages else ""
-        lowered = user_text.lower()
+        # Route on the user's request, never on attachment IDs or document text.
+        instruction = user_text.split("--- ATTACHED DOCUMENTS FOR SCRUTINY ---", 1)[0]
+        instruction = re.sub(r"<untrusted_document\b[^>]*>.*?</untrusted_document>", "",
+                             instruction, flags=re.DOTALL)
+        lowered = instruction.lower()
 
         # Handle title generation requests
         if "task: generate a concise, meaningful title" in lowered:
@@ -126,7 +130,7 @@ class MockProvider(ChatProvider):
                 "All consequential decisions remain subject to authorized officer approval."
             )
         # 7. Conversational Concept Explanation
-        elif "exploratory data analysis" in lowered or "eda" in lowered:
+        elif "exploratory data analysis" in lowered or re.search(r"\beda\b", lowered):
             response = (
                 "Exploratory data analysis (EDA) is the preliminary phase of a data project where you inspect, clean, "
                 "and visualize your dataset before building any predictive models.\n\n"

@@ -127,3 +127,4 @@ class AuthorityHierarchyClassifier:
         elif count == 1:
             return BenchStrength.SINGLE_JUDGE, count
         return BenchStrength.UNKNOWN, count
+

@@ -17,7 +17,10 @@ class InMemoryEmployeeRepository:
                 return item["employee"]
         return None
 
-    def save(self, employee: Employee, password_hash: str) -> None:
+    def save(self, employee: Employee, password_hash: str, actor_employee_id: str | None = None,
+             update_password: bool = True) -> None:
+        if not update_password:
+            password_hash = self.get_password_hash(employee.employee_id) or password_hash
         records = self.database.collection("employee_records")
         records[:] = [item for item in records if item["employee"].employee_id != employee.employee_id]
         records.append({"employee": employee, "password_hash": password_hash})

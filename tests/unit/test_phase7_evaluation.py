@@ -56,3 +56,4 @@ def test_scorer_critical_failure_override():
     assert score_result.total_score == 0
     assert score_result.passed is False
     assert any("Inapplicable provision" in r for r in score_result.critical_failure_reasons)
+

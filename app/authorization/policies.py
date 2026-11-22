@@ -1,4 +1,5 @@
 ROLE_ACTIONS: dict[str, set[str]] = {
+    "system_administrator": {"read", "administer"},
     "chief_administrative_officer": {"read", "analyse", "draft", "review", "administer"},
     "senior_superintendent": {"read", "analyse", "draft", "review"},
     "superintendent": {"read", "analyse", "draft", "review"},
@@ -8,3 +9,5 @@ ROLE_ACTIONS: dict[str, set[str]] = {
     "copyist": {"read", "draft"},
     "computer_staff": {"read", "analyse", "draft"},
 }
+
+CLASSIFICATION_RANK = {"INTERNAL": 1, "RESTRICTED": 2, "CONFIDENTIAL": 3}

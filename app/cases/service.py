@@ -46,8 +46,8 @@ class CaseService:
                     INSERT INTO cases
                         (owner_employee_id, name, description, category, section,
                          reference_number, priority, status, is_pinned, is_archived,
-                         is_deleted, created_at, updated_at, last_activity_at)
-                    SELECT id, %s, %s, %s, %s, %s, %s, %s, false, false, false, now(), now(), now()
+                         is_deleted, created_at, updated_at, last_activity_at, court_unit)
+                    SELECT id, %s, %s, %s, %s, %s, %s, %s, false, false, false, now(), now(), now(), court_unit
                     FROM employees WHERE employee_id = %s
                     RETURNING id, name, description, category, section, reference_number,
                               priority, status, is_pinned, is_archived, is_deleted,
@@ -89,6 +89,8 @@ class CaseService:
         case = {
             "id": str(uuid4()),
             "owner_id": employee.employee_id,
+            "court_unit": employee.court_unit,
+            "classification": "INTERNAL",
             "name": payload.name[:150],
             "description": payload.description[:1000],
             "category": payload.category[:100],

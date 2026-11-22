@@ -47,9 +47,10 @@ class Orchestrator:
         instruction: str,
         attached_files: list[dict[str, Any]] | None = None,
         case_context: dict[str, Any] | None = None,
+        at: date | None = None,
     ) -> list[dict[str, str]]:
-        today = date.today().isoformat()
-        sections = sorted(employee.permitted_sections(date.today()))
+        today = (at or date.today()).isoformat()
+        sections = sorted(employee.permitted_sections(at or date.today()))
         designation_guidance = _get_designation_guidance(employee.designation)
 
         legal_guidance_snippet = ""

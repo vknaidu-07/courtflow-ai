@@ -1,13 +1,23 @@
-# Known limitations after Milestone 6
+# Known limitations — Stage 0, 22 November 2026
 
-- Offline unit tests use an in-memory repository. PostgreSQL integration
-  requires a configured Supabase session-pooler database and has not been
-  exercised in this workspace.
-- The provider is the deterministic offline mock provider. No FreeLLMAPI
-  adapter was available to test in this workspace.
-- OCR, scanned-document handling, document comparison, generated files,
-  sharing, official submission, and approval are intentionally not implemented.
-- File extraction is basic text extraction only. Extracted content is stored as
-  untrusted content and must be delimited before future model use.
-- Browser automation and dependency vulnerability scanning require the
-  deployment environment and are not represented as passing claims here.
+- The local server explicitly uses `DEMO_MODE=true`: metadata/history are held
+  in memory and do not survive a process restart. Uploaded bytes use local storage.
+  This is a synthetic demonstration, not durable institutional storage.
+- Database startup failures stop startup without switching storage. Live
+  PostgreSQL/RLS and backup/restore require separate Stage 1 verification against
+  an identified disposable simulation database; Stage 0 does not certify them.
+- Real AI is configured independently of database backend. Missing credentials
+  result in an unavailable provider, never silent mock output. Mock AI requires
+  explicit demo selection; injected offline test dependencies remain supported.
+- The development-password verification bypass has been removed. Demo account
+  credentials are legitimate synthetic credentials, not password overrides.
+  MFA, full account lifecycle and production security remain later work.
+- OCR, structured record comparisons, approved administrative RAG, generated
+  document artifacts and real approval workflows remain incomplete. Separate
+  legal intelligence modules do not establish completion of these capabilities.
+- Attachment IDs are not yet persistently associated with message history, so
+  document follow-ups need Stage 3 context work. Extraction/prompt limits remain.
+- A synthetic live-provider smoke test verifies a small set of DOCX facts. It
+  does not establish benchmark accuracy or approve confidential-data processing.
+- No production hosting, privacy authorization, vulnerability scan or official
+  workflow validation is claimed. See BLUEPRINT_GAP_ANALYSIS_AND_ROADMAP.md.

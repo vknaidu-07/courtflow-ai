@@ -100,3 +100,4 @@ def test_treatment_tracker_registered_status():
     assert fetched.treatment_status == TreatmentStatus.OVERRULED
     assert fetched.subsequent_case_citation == "(2024) 4 SCC 1"
     assert "hereby overruled" in fetched.treatment_quote
+

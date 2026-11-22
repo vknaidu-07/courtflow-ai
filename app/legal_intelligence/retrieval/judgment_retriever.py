@@ -260,3 +260,4 @@ class FilteredJudgmentRetriever:
 
         ranked_chunks.sort(key=lambda x: x.score, reverse=True)
         return ranked_chunks[:top_k], excluded_candidates
+

@@ -1,7 +1,14 @@
 # CourtFlow AI — Release Tracker
 
-**Current Milestone:** V0.2 (Conversational AI Workspace)  
-**Last Updated:** November 7, 2026  
+**Current Milestone:** Stage 0 stabilization; product releases require revalidation
+
+**Last Updated:** November 22, 2026
+
+The table below is historical. Its ACCEPTED labels are not a fresh certification
+of complete releases. Current scope, gaps and release gates are tracked in
+`BLUEPRINT_GAP_ANALYSIS_AND_ROADMAP.md`; Stage 0 evidence is recorded separately
+in `STAGE0_VERIFICATION.md`. In particular, live PostgreSQL/RLS has not been
+revalidated by the offline regression suite.
 
 ---
 

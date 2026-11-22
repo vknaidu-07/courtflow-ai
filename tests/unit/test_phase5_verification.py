@@ -202,3 +202,4 @@ def test_failure_injection_anachronistic_statute(clean_setup):
     assert verification.overall_status == ClaimStatus.UNVERIFIED
     assert "STATUTORY_VERSION_CHECK" in verification.failed_checks
     assert any("CRITICAL ANACHRONISM" in lim for lim in verification.limitations)
+

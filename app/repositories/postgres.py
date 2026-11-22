@@ -43,3 +43,15 @@ class PostgresDatabase:
 
     def close(self) -> None:
         self.pool.close()
+
+    @staticmethod
+    def check_runtime(connection, environment: str) -> None:
+        role = connection.execute("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user").fetchone()
+        if role is None or any(role):
+            raise RuntimeError("Runtime requires a non-superuser, non-BYPASSRLS role")
+        marker = connection.execute("SELECT environment FROM environment_marker WHERE id = true").fetchone()
+        if marker != (environment,):
+            raise RuntimeError("Runtime database environment does not match APP_ENV")
+        migration = connection.execute("SELECT 1 FROM schema_migrations WHERE version = '0007_identity_resource_boundaries'").fetchone()
+        if migration is None:
+            raise RuntimeError("Stage 1 database migration is required")

@@ -135,3 +135,4 @@ The Legal Intelligence Engine is a research and verification aid integrated into
 - **Stage 1 (Completed):** 12 core gold benchmark scenarios including permanent regression case `CF-LEGAL-001`.
 - **Stage 2 (Planned):** Expand gold suite to 50+ adversarial scenarios across the seed categories in Appendix B (continuing offences spanning 1 July 2024, state amendments, quashing and bail petition variations).
 - **Stage 3 (Future):** Pilot ingestion of AP High Court Parquet chunks from AWS Open Data / eCourts into local PostgreSQL full-text search (`tsvector`) or self-hosted ONNX `bge-m3` vectors.
+

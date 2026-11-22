@@ -7,6 +7,7 @@ from app.auth.routes import get_current_employee
 from app.cases.schemas import CaseCreate, CaseUpdate
 from app.errors import AuthorizationError
 from app.identity.models import Employee
+from app.authorization.resources import require_resource, resource_decision
 
 router = APIRouter(prefix="/cases", tags=["cases"])
 
@@ -15,12 +16,22 @@ class PinPayload(BaseModel):
     is_pinned: bool = True
 
 
+def _case(request, employee, case_id, action="read"):
+    record = request.app.state.case_service.get(employee, case_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="Case not found")
+    require_resource(request, employee, record, "case", action)
+    return record
+
+
 @router.post("")
 def create_case(
     payload: CaseCreate,
     request: Request,
     employee: Employee = Depends(get_current_employee),
 ) -> dict:
+    require_resource(request, employee, {"owner_id": employee.employee_id,
+        "court_unit": employee.court_unit, "section": payload.section}, "case", "draft")
     return request.app.state.case_service.create(employee, payload)
 
 
@@ -31,7 +42,8 @@ def list_cases(
     include_archived: bool = False,
     q: str = "",
 ) -> list[dict]:
-    return request.app.state.case_service.list(employee, include_archived, q)
+    return [record for record in request.app.state.case_service.list(employee, include_archived, q)
+            if resource_decision(request, employee, record, "case").allowed]
 
 
 @router.get("/{case_id}")
@@ -43,6 +55,7 @@ def get_case(
     case = request.app.state.case_service.get(employee, case_id)
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
+    require_resource(request, employee, case, "case")
     return case
 
 
@@ -53,6 +66,9 @@ def update_case(
     request: Request,
     employee: Employee = Depends(get_current_employee),
 ) -> dict:
+    record = _case(request, employee, case_id, "draft")
+    if payload.section is not None:
+        require_resource(request, employee, {**record, "section": payload.section}, "case", "draft")
     updated = request.app.state.case_service.update(employee, case_id, payload)
     if not updated:
         raise HTTPException(status_code=404, detail="Case not found")
@@ -66,6 +82,7 @@ def pin_case(
     request: Request,
     employee: Employee = Depends(get_current_employee),
 ) -> dict:
+    _case(request, employee, case_id, "draft")
     updated = request.app.state.case_service.pin(employee, case_id, payload.is_pinned)
     if not updated:
         raise HTTPException(status_code=404, detail="Case not found")
@@ -78,6 +95,7 @@ def archive_case(
     request: Request,
     employee: Employee = Depends(get_current_employee),
 ) -> dict:
+    _case(request, employee, case_id, "draft")
     updated = request.app.state.case_service.archive(employee, case_id, True)
     if not updated:
         raise HTTPException(status_code=404, detail="Case not found")
@@ -90,6 +108,7 @@ def restore_case(
     request: Request,
     employee: Employee = Depends(get_current_employee),
 ) -> dict:
+    _case(request, employee, case_id, "draft")
     updated = request.app.state.case_service.archive(employee, case_id, False)
     if not updated:
         raise HTTPException(status_code=404, detail="Case not found")
@@ -102,6 +121,7 @@ def delete_case(
     request: Request,
     employee: Employee = Depends(get_current_employee),
 ) -> dict:
+    _case(request, employee, case_id, "draft")
     deleted = request.app.state.case_service.delete(employee, case_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Case not found")
@@ -117,6 +137,7 @@ def get_case_conversations(
     case = request.app.state.case_service.get(employee, case_id)
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
+    require_resource(request, employee, case, "case")
     return request.app.state.conversation_service.list(employee, case_id=case_id)
 
 
@@ -130,5 +151,7 @@ def get_case_documents(
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
     # Return all files attached to this case or its conversations
-    return request.app.state.file_service.list(employee, case_id=case_id)
+    require_resource(request, employee, case, "case")
+    return [record for record in request.app.state.file_service.list(employee, case_id=case_id)
+            if resource_decision(request, employee, record).allowed]
 

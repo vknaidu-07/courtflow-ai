@@ -193,3 +193,4 @@ def test_filtered_judgment_retriever_filtering_and_ranking():
     assert "BOMBAY-WP-1999-TRAP" in excluded_ids
     j2_exclusion = next(ex for ex in exclusions if ex["case_id"] == "BOMBAY-WP-1999-TRAP")
     assert "Date Disagreement" in j2_exclusion["reason"]
+

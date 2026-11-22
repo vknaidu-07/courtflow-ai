@@ -156,3 +156,4 @@ def test_cf_legal_001_abstention_on_model_inferred_fact(resolver):
     assert substantive["result"] == DimensionResult.NO_RULE
     assert "model-inferred" in substantive["reasoning_basis"].lower()
     assert report.verification_status == "INSUFFICIENT_INFORMATION"
+

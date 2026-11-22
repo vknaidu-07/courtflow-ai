@@ -146,3 +146,4 @@ class LegalEvaluationScorer:
             score_breakdown=breakdown,
             passed=passed,
         )
+

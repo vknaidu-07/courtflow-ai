@@ -61,10 +61,28 @@ Court.
 
 ## Run and test
 
+For the local synthetic demonstration, explicitly set `DEMO_MODE=true` in `.env`.
+This uses temporary in-memory metadata/history; it is not durable database storage.
+Use `DEMO_MODE=false` and a working `DATABASE_URL` for persistent runtime storage.
+Database connection failure stops startup; it never falls back to demo accounts.
+Production rejects demo mode and mock AI.
+
+`AI_PROVIDER=live` uses `FREE_LLM_BASE_URL`, `FREE_LLM_API_KEY` and
+`FREE_LLM_MODEL`. Missing credentials produce a configuration error when generating
+an answer. Explicit `AI_PROVIDER=mock` is permitted only with `DEMO_MODE=true`.
+`GET /health` reports storage/provider mode without exposing credentials.
+
 ```powershell
 python -m uvicorn app.main:app --reload
 python -m pytest tests\unit -q
 ```
+
+Check a running local server with `python -m scripts.verify_runtime`. Add `--live`
+to verify real AI output from a synthetic DOCX, separately from offline tests.
+The live smoke test refuses nonlocal URLs and requires explicit demo memory
+storage. Its temporary conversation is deleted afterward; the synthetic uploaded
+file remains in demo storage. It uses the synthetic account SIM-EMP005; override
+its password through `COURTFLOW_SMOKE_PASSWORD` if needed, never a CLI argument.
 
 Implemented endpoints:
 
@@ -76,3 +94,12 @@ Sessions use HttpOnly, SameSite cookies, idle/absolute expiry, revocation on
 logout, generic authentication failures, Argon2id password hashes, failed-login
 backoff, centralized policy evaluation, and append-only audit events.
 Official submission and approval are not implemented.
+
+Stage 1 identity/resource contracts are documented in `docs/PERMISSION_MODEL.md`.
+Migration `0007_identity_resource_boundaries` is required before persistent runtime
+use; it is prepared but awaiting verification on a dedicated simulation database.
+Runtime preflight rejects privileged database roles and mismatched environment
+markers. Put a separate simulation runtime connection in `TEST_DATABASE_URL` for
+database tests; they refuse superuser/BYPASSRLS connections and never use the normal
+runtime URL as a fallback. Matching migration credentials must target that same
+simulation database. See `docs/STAGE1_VERIFICATION.md` for the remaining gate.

@@ -6,6 +6,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     app_env: str = Field(default="development", validation_alias="APP_ENV")
+    demo_mode: bool = Field(default=False, validation_alias="DEMO_MODE")
+    ai_provider: str = Field(default="live", validation_alias="AI_PROVIDER")
     database_url: str | None = Field(default=None, validation_alias="DATABASE_URL")
     migration_database_url: str | None = Field(
         default=None, validation_alias="MIGRATION_DATABASE_URL"
@@ -20,6 +22,13 @@ class Settings(BaseSettings):
     free_llm_base_url: str | None = Field(default=None, validation_alias="FREE_LLM_BASE_URL")
     free_llm_model: str = Field(default="gpt-4o-mini", validation_alias="FREE_LLM_MODEL")
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @field_validator("ai_provider")
+    @classmethod
+    def validate_ai_provider(cls, value: str) -> str:
+        if value not in {"live", "mock"}:
+            raise ValueError("AI_PROVIDER must be live or mock")
+        return value
 
     @field_validator("app_env")
     @classmethod

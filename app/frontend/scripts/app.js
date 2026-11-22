@@ -107,6 +107,31 @@ async function api(path, options = {}) {
   return response;
 }
 
+async function* readChatEvents(response) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      let boundary;
+      while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
+        const frame = buffer.slice(0, boundary.index);
+        buffer = buffer.slice(boundary.index + boundary[0].length);
+        const data = frame.split(/\r?\n/)
+          .filter((line) => line.startsWith("data:"))
+          .map((line) => line.slice(5).replace(/^ /, ""))
+          .join("\n");
+        if (data) yield JSON.parse(data);
+      }
+      if (done) break;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 function isNearBottom(threshold = 140) {
   const el = $("messages");
   if (!el) return true;
@@ -1233,6 +1258,7 @@ $("composer").onsubmit = async (event) => {
   if (!content) return;
 
   isSubmitting = true;
+  const submittedFiles = [...state.pendingFiles];
   const submitBtn = $("composer").querySelector('button[type="submit"]');
   if (submitBtn) {
     submitBtn.disabled = true;
@@ -1271,52 +1297,51 @@ $("composer").onsubmit = async (event) => {
       body: JSON.stringify({ content, file_ids: fileIds }),
     });
 
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
     let followScroll = true;
     let accumulatedText = "";
+    let completed = false;
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-
+    for await (const event of readChatEvents(response)) {
       followScroll = isNearBottom();
-
-      decoder.decode(value).split("\n").filter((line) => line.startsWith("data: ")).forEach((line) => {
-        try {
-          const event = JSON.parse(line.slice(6));
-          if (event.type === "title" && event.title) {
-            updateHeaderTitle(event.title);
-            const activeBtn = document.querySelector(`.conversation-link[data-id="${state.conversationId}"]`);
-            if (activeBtn) {
-              const span = activeBtn.querySelector("span");
-              if (span) {
-                span.textContent = event.title;
-              } else {
-                activeBtn.textContent = event.title;
-              }
-              activeBtn.title = event.title;
-            }
-          } else if (event.content) {
-            accumulatedText += event.content;
-            assistant.innerHTML = renderMarkdown(accumulatedText);
-            if (followScroll) {
-              $("messages").scrollTop = $("messages").scrollHeight;
-            }
+      if (event.type === "error") {
+        throw new Error(event.message || "Could not generate a response. Please try again.");
+      }
+      if (event.type === "done") completed = true;
+      if (event.type === "title" && event.title) {
+        updateHeaderTitle(event.title);
+        const activeBtn = document.querySelector(`.conversation-link[data-id="${state.conversationId}"]`);
+        if (activeBtn) {
+          const span = activeBtn.querySelector("span");
+          if (span) {
+            span.textContent = event.title;
+          } else {
+            activeBtn.textContent = event.title;
           }
-        } catch {
-          // ignore partial chunks
+          activeBtn.title = event.title;
         }
-      });
+      } else if (event.content) {
+        accumulatedText += event.content;
+        assistant.innerHTML = renderMarkdown(accumulatedText);
+        if (followScroll) {
+          $("messages").scrollTop = $("messages").scrollHeight;
+        }
+      }
     }
+    if (!completed) throw new Error("The response was interrupted. Please try again.");
     if (accumulatedText) {
       assistant.innerHTML = renderMarkdown(accumulatedText);
     }
   } catch (err) {
-    alert(`Could not send instruction: ${err.message}`);
     // Preserve message on submission failure
     $("message-input").value = content;
+    for (const file of submittedFiles) {
+      if (!state.pendingFiles.some((pending) => pending.id === file.id)) {
+        state.pendingFiles.push(file);
+      }
+    }
+    renderChips();
     autoResizeTextarea($("message-input"));
+    alert(`Could not send instruction: ${err.message}`);
   } finally {
     isSubmitting = false;
     if (submitBtn) {

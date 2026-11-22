@@ -60,3 +60,4 @@ class LegalEvaluationRunner:
             critical_failures_count=critical,
             results=results,
         )
+

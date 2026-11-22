@@ -4,6 +4,7 @@ from uuid import uuid4
 
 from app.database import InMemoryDatabase, utc_now
 from app.repositories.protocols import AuditRepository
+from app.audit.context import correlation_id
 
 
 class AuditService:
@@ -16,6 +17,8 @@ class AuditService:
         self.repository = repository
 
     def record(self, event_type: str, employee_id: str | None, details: dict[str, Any]) -> dict[str, Any]:
+        details = dict(details)
+        details.setdefault("correlation_id", correlation_id.get())
         decision = details.get("decision")
         if decision is None and "allowed" in details:
             decision = "allow" if details["allowed"] else "deny"
@@ -33,6 +36,7 @@ class AuditService:
             "resource_type": details.get("resource_type"),
             "resource_id": details.get("resource_id"),
             "section": details.get("section"),
+            "correlation_id": details.get("correlation_id"),
             "details": details,
             "created_at": utc_now(),
         }

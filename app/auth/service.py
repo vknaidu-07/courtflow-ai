@@ -71,3 +71,19 @@ class AuthService:
         delay = min(300, 2 ** min(attempts, 8))
         self.failures[employee_id] = (attempts, now + timedelta(seconds=delay))
         self.audit.record("login_failure", None, {"reason": "invalid credentials"})
+
+    def save_employee(self, employee: Employee, password: str | None = None,
+                      actor_employee_id: str | None = None) -> None:
+        if password is not None:
+            password_hash = self.password_hasher.hash(password)
+        elif self.employee_repository is not None:
+            password_hash = self.employee_repository.get_password_hash(employee.employee_id)
+        else:
+            existing = self.employees.get(employee.employee_id)
+            password_hash = existing[1] if existing else None
+        if not password_hash:
+            raise ValueError("A password is required for a new employee")
+        if self.employee_repository is not None:
+            self.employee_repository.save(employee, password_hash, actor_employee_id,
+                                          update_password=password is not None)
+        self.employees[employee.employee_id] = (employee, password_hash)

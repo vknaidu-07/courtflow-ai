@@ -2,7 +2,7 @@ import hashlib
 import re
 from zipfile import BadZipFile
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import UploadFile
 
@@ -32,6 +32,7 @@ class FileService:
         employee: Employee,
         upload: UploadFile,
         case_id: str | None = None,
+        section: str | None = None,
     ) -> dict:
         filename = safe_filename(upload.filename or "upload")
         extension = Path(filename).suffix.lower()
@@ -59,7 +60,9 @@ class FileService:
         record = {
             "id": file_id,
             "owner_id": employee.employee_id,
-            "section": employee.primary_section,
+            "section": section or employee.primary_section,
+            "court_unit": employee.court_unit,
+            "access_scope": "owner",
             "classification": "INTERNAL",
             "filename": filename,
             "storage_name": storage_name,
@@ -78,16 +81,16 @@ class FileService:
                     """
                     INSERT INTO files
                         (owner_employee_id, section, storage_backend, storage_path,
-                         original_filename, content_type, size_bytes, sha256, synthetic, case_id)
-                    SELECT e.id, %s, 'local', %s, %s, %s, %s, %s, true, %s::uuid
+                         original_filename, content_type, size_bytes, sha256, synthetic, case_id, court_unit, access_scope)
+                    SELECT e.id, %s, 'local', %s, %s, %s, %s, %s, true, %s::uuid, %s, 'owner'
                     FROM employees e
                     WHERE e.employee_id = %s
                     RETURNING id, created_at
                     """,
                     (
-                        employee.primary_section, storage_name, filename,
+                        record["section"], storage_name, filename,
                         record["content_type"], len(content), record["sha256"],
-                        clean_case_id, employee.employee_id,
+                        clean_case_id, employee.court_unit, employee.employee_id,
                     ),
                 ).fetchone()
                 file_uuid = row[0]
@@ -113,7 +116,7 @@ class FileService:
                     """
                     SELECT f.id, f.original_filename, f.storage_path, f.size_bytes,
                            f.sha256, f.content_type, f.section, f.classification,
-                           f.created_at, f.case_id
+                           f.created_at, f.case_id, f.court_unit, f.access_scope
                     FROM files f
                     JOIN employees e ON e.id = f.owner_employee_id
                     WHERE e.employee_id = %s
@@ -126,7 +129,8 @@ class FileService:
                 {"id": str(row[0]), "owner_id": employee.employee_id, "filename": row[1],
                  "storage_name": row[2], "size": row[3], "sha256": row[4],
                  "content_type": row[5], "section": row[6], "classification": row[7],
-                 "created_at": row[8], "case_id": str(row[9]) if row[9] else None, "synthetic": False}
+                 "created_at": row[8], "case_id": str(row[9]) if row[9] else None,
+                 "court_unit": row[10], "access_scope": row[11], "synthetic": False}
                 for row in rows
             ]
         return [
@@ -144,11 +148,16 @@ class FileService:
 
     def get(self, file_id: str, employee_id: str | None = None) -> dict | None:
         if isinstance(self.database, PostgresDatabase):
+            try:
+                UUID(file_id)
+            except (ValueError, TypeError, AttributeError):
+                return None
             with self.database.transaction(employee_id) as connection:
                 row = connection.execute(
                     """
                     SELECT f.id, f.original_filename, f.storage_path, f.content_type,
-                           f.section, f.classification, e.employee_id, fe.text
+                           f.section, f.classification, e.employee_id, fe.text,
+                           f.court_unit, f.access_scope, f.case_id
                     FROM files f
                     JOIN employees e ON e.id = f.owner_employee_id
                     LEFT JOIN file_extractions fe ON fe.file_id = f.id
@@ -169,6 +178,8 @@ class FileService:
                 "id": str(row[0]), "owner_id": row[6],
                 "filename": row[1], "storage_name": row[2], "content_type": row[3],
                 "section": row[4], "classification": row[5],
+                "court_unit": row[8], "access_scope": row[9],
+                "case_id": str(row[10]) if row[10] else None,
                 "extracted_text": text or "",
             }
         item = next(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -18,6 +19,8 @@ from app.conversations.schemas import (
 )
 from app.errors import AuthorizationError
 from app.identity.models import Employee
+from app.providers.base import ProviderError
+from app.authorization.resources import require_resource, resource_decision
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
@@ -32,6 +35,13 @@ def _conversation(request: Request, employee: Employee, conversation_id: str) ->
     conversation = request.app.state.conversation_service.owned(employee, conversation_id)
     if not conversation:
         raise AuthorizationError
+    action = "read" if request.method == "GET" else "draft"
+    require_resource(request, employee, conversation, "conversation", action)
+    if conversation.get("case_id"):
+        case = request.app.state.case_service.get(employee, conversation["case_id"])
+        if not case:
+            raise AuthorizationError
+        require_resource(request, employee, case, "case", action)
     return conversation
 
 
@@ -45,7 +55,7 @@ def list_conversations(
     include_archived: bool = False,
     pinned_only: bool = False,
 ) -> list[dict]:
-    return request.app.state.conversation_service.list(
+    records = request.app.state.conversation_service.list(
         employee,
         query=q,
         case_id=case_id,
@@ -53,6 +63,8 @@ def list_conversations(
         include_archived=include_archived,
         pinned_only=pinned_only,
     )
+    return [record for record in records
+            if resource_decision(request, employee, record, "conversation").allowed]
 
 
 @router.post("")
@@ -61,10 +73,13 @@ def create_conversation(
     request: Request,
     employee: Employee = Depends(get_current_employee),
 ) -> dict:
+    require_resource(request, employee, {"owner_id": employee.employee_id,
+        "court_unit": employee.court_unit}, "conversation", "draft")
     if payload.case_id and hasattr(request.app.state, "case_service"):
         case = request.app.state.case_service.get(employee, payload.case_id)
         if not case:
             raise HTTPException(status_code=404, detail="Case not found or access denied")
+        require_resource(request, employee, case, "case", "draft")
     return request.app.state.conversation_service.create(employee, payload.title, payload.case_id)
 
 
@@ -95,6 +110,11 @@ def update_conversation(
     employee: Employee = Depends(get_current_employee),
 ) -> dict:
     _conversation(request, employee, conversation_id)
+    if payload.case_id:
+        target = request.app.state.case_service.get(employee, payload.case_id)
+        if not target:
+            raise AuthorizationError
+        require_resource(request, employee, target, "case", "draft")
     if payload.title is not None:
         updated = request.app.state.conversation_service.update_title(
             employee,
@@ -135,6 +155,7 @@ def move_conversation(
         case = request.app.state.case_service.get(employee, payload.case_id)
         if not case:
             raise HTTPException(status_code=404, detail="Target Case not found or unauthorized")
+        require_resource(request, employee, case, "case", "draft")
     updated = request.app.state.conversation_service.move(employee, conversation_id, payload.case_id)
     if not updated:
         raise HTTPException(status_code=404, detail="Conversation not found")
@@ -238,6 +259,7 @@ async def send_message(
                 employee.employee_id,
                 {"decision": "deny", "reason": decision.reason},
             )
+    require_resource(request, employee, conversation, "conversation", "draft")
     service = request.app.state.conversation_service
     file_service = request.app.state.file_service
     policy_engine = request.app.state.policy_engine
@@ -248,14 +270,10 @@ async def send_message(
         for file_id in payload.file_ids:
             record = file_service.get(file_id, employee.employee_id)
             if not record:
-                continue
-            decision = policy_engine.evaluate(
-                employee,
-                "read",
-                resource_section=record.get("section"),
-                resource_type="file",
-                resource_id=record.get("id"),
-            )
+                request.app.state.audit_service.record("file_attachment_denied", employee.employee_id,
+                    {"decision": "deny", "resource_id": file_id, "reason": "resource unavailable"})
+                raise AuthorizationError
+            decision = resource_decision(request, employee, record)
             if decision.allowed:
                 attached_files.append(record)
             else:
@@ -264,6 +282,7 @@ async def send_message(
                     employee.employee_id,
                     {"decision": "deny", "resource_id": file_id, "reason": decision.reason},
                 )
+                raise AuthorizationError
 
     # Extract Case context if conversation is inside a Case
     case_context = None
@@ -309,15 +328,28 @@ async def send_message(
                 pass
 
         parts: list[str] = []
-        async for chunk in request.app.state.provider.stream_chat(
-            orchestrator.build_messages(
-                employee, messages[:-1], payload.content, attached_files, case_context=case_context
-            )
-        ):
-            parts.append(chunk)
-            yield f"data: {json.dumps({'type': 'token', 'content': chunk})}\n\n"
-        content = "".join(parts)
-        service.add_message(employee, conversation_id, "assistant", content)
+        try:
+            async for chunk in request.app.state.provider.stream_chat(
+                orchestrator.build_messages(
+                    employee, messages[:-1], payload.content, attached_files, case_context=case_context,
+                    at=request.app.state.policy_engine.clock.today(),
+                )
+            ):
+                parts.append(chunk)
+                yield f"data: {json.dumps({'type': 'token', 'content': chunk})}\n\n"
+            content = "".join(parts)
+            if not content.strip():
+                raise ValueError("The provider returned an empty response")
+            service.add_message(employee, conversation_id, "assistant", content)
+        except ProviderError as error:
+            logging.getLogger("courtflow").warning("Chat generation failed: %s", error.code)
+            yield f"data: {json.dumps({'type': 'error', 'code': error.code, 'message': str(error)})}\n\n"
+            return
+        except Exception:
+            logging.getLogger("courtflow").exception("Chat generation failed")
+            error = {"type": "error", "message": "Could not generate a response. Please try again."}
+            yield f"data: {json.dumps(error)}\n\n"
+            return
         yield f"data: {json.dumps({'type': 'done'})}\n\n"
 
     return StreamingResponse(events(), media_type="text/event-stream")

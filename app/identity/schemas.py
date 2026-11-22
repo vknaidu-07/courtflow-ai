@@ -17,3 +17,4 @@ class ProfileResponse(BaseModel):
     assignments: list[AssignmentResponse]
     permitted_sections: list[str]
     roles: list[str]
+    classification_ceiling: str = "INTERNAL"

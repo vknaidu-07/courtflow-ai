@@ -124,7 +124,8 @@ def test_v02_cross_section_attachment_is_denied_and_audited(test_setup):
         f"/conversations/{conv['id']}/messages",
         json={"content": "Please review this transfer file.", "file_ids": ["restricted-est-file"]},
     )
-    assert res.status_code == 200
+    # Denied attachments now reject the request before any model invocation.
+    assert res.status_code == 403
 
     # Verify audit event recorded for denied attachment
     denied_events = [

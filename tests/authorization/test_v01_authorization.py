@@ -67,6 +67,7 @@ def client(tmp_path):
         _employee("SIM-EMP010", "Copyist staff", "Copyist Establishment", "copyist", status="suspended"),
     ]
     for employee in employees:
+        employee.classification_ceiling = "RESTRICTED"
         app.state.auth_service.add_employee(employee, PASSWORD)
     app.state.file_service.files.append(
         {
@@ -79,6 +80,8 @@ def client(tmp_path):
             "content_type": "text/plain",
             "section": "Establishment",
             "classification": "RESTRICTED",
+            "access_scope": "section",
+            "court_unit": "Sri Venkateswara District Court",
             "created_at": "2026-01-01T00:00:00+00:00",
             "synthetic": True,
             "extracted_text": "SYNTHETIC — NOT AN OFFICIAL COURT RECORD",

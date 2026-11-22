@@ -55,3 +55,11 @@ class PostgresSessionRepository:
                 "UPDATE sessions SET revoked_at = %s WHERE token_hash = %s",
                 (revoked_at, token_hash),
             )
+
+    def revoke_employee(self, employee_id: str, revoked_at: datetime) -> None:
+        with self.database.transaction() as connection:
+            connection.execute(
+                """UPDATE sessions s SET revoked_at = %s FROM employees e
+                   WHERE s.employee_id = e.id AND e.employee_id = %s AND s.revoked_at IS NULL""",
+                (revoked_at, employee_id),
+            )

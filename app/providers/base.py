@@ -2,6 +2,14 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 
+class ProviderError(Exception):
+    """A provider failure with a safe, user-facing message and stable code."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 @dataclass(frozen=True)
 class ProviderResult:
     text: str
@@ -21,3 +29,11 @@ class ChatProvider:
             chunks.append(chunk)
         text = "".join(chunks)
         return ProviderResult(text, self.model, {"input_tokens": 0, "output_tokens": len(text.split())})
+
+
+class UnavailableProvider(ChatProvider):
+    model = "unavailable"
+
+    async def stream_chat(self, messages: list[dict[str, str]]) -> AsyncIterator[str]:
+        raise ProviderError("not_configured", "AI is not configured. Set the AI endpoint and API key, then restart the server.")
+        yield  # Make this an async iterator without producing a success token.

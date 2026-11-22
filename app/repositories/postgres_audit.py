@@ -26,12 +26,12 @@ class PostgresAuditRepository:
                 """
                 INSERT INTO audit_events
                     (id, event_type, actor_employee_id, resource_type, resource_id,
-                     action, decision, reason, section, details)
+                     action, decision, reason, section, correlation_id, details)
                 VALUES (
                     %s,
                     %s,
                     (SELECT id FROM employees WHERE employee_id = %s),
-                    %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s, %s,
                     %s::jsonb
                 )
                 """,
@@ -45,6 +45,7 @@ class PostgresAuditRepository:
                     decision,
                     details.get("reason"),
                     details.get("section"),
+                    details.get("correlation_id"),
                     _json(details),
                 ),
             )
@@ -60,6 +61,7 @@ class PostgresAuditRepository:
             "decision": decision,
             "reason": details.get("reason"),
             "section": details.get("section"),
+            "correlation_id": details.get("correlation_id"),
             "details": details,
         }
 

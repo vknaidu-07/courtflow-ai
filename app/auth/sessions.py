@@ -54,8 +54,11 @@ class SessionService:
     def resolve(self, raw: str) -> Session | None:
         token_hash = _hash_token(raw)
         session = self.sessions.get(token_hash)
-        if session is None and self.repository is not None:
+        # Refresh persisted state on every request so another worker's revocation
+        # cannot be defeated by this process's session cache.
+        if self.repository is not None:
             record = self.repository.get(token_hash)
+            session = None
             if record is not None:
                 session = Session(
                     token_hash,
@@ -79,8 +82,16 @@ class SessionService:
     def revoke(self, raw: str) -> None:
         token_hash = _hash_token(raw)
         session = self.sessions.get(token_hash)
-        now = datetime.now(timezone.utc)
+        now = self.clock.now()
         if self.repository is not None:
             self.repository.revoke(token_hash, now)
         if session:
             session.revoked_at = now
+
+    def revoke_employee(self, employee_id: str) -> None:
+        now = self.clock.now()
+        if self.repository is not None:
+            self.repository.revoke_employee(employee_id, now)
+        for session in self.sessions.values():
+            if session.employee_id == employee_id:
+                session.revoked_at = now

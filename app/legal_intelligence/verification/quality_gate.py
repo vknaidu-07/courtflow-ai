@@ -126,3 +126,4 @@ class LegalVerificationGate:
             failed_checks=failed,
             limitations=limitations,
         )
+

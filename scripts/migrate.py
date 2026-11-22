@@ -20,6 +20,17 @@ def checksum(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def verify_environment(connection, app_env: str) -> None:
+    """Check the existing marker before any migration or metadata write."""
+    marker_table = connection.execute("SELECT to_regclass('public.environment_marker')").fetchone()[0]
+    if marker_table:
+        marker = connection.execute("SELECT environment FROM environment_marker WHERE id = true").fetchone()
+        if marker is None or marker[0] != app_env:
+            raise SystemExit("environment_marker does not match APP_ENV; no migrations applied")
+    elif connection.execute("SELECT to_regclass('public.employees')").fetchone()[0]:
+        raise SystemExit("Existing employee database has no environment marker; no migrations applied")
+
+
 def main() -> None:
     database_url = os.environ.get("MIGRATION_DATABASE_URL")
     app_env = os.environ.get("APP_ENV", "development")
@@ -29,6 +40,7 @@ def main() -> None:
         raise SystemExit("APP_ENV must be simulation, development, or production")
 
     with psycopg.connect(database_url) as connection:
+        verify_environment(connection, app_env)
         connection.execute(
             """CREATE TABLE IF NOT EXISTS schema_migrations (
                 version text PRIMARY KEY,

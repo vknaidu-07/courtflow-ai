@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from app.database import InMemoryDatabase, utc_now
 from app.identity.models import Employee
@@ -31,8 +31,8 @@ class ConversationService:
                     """
                     INSERT INTO conversations
                         (owner_employee_id, title, case_id, is_pinned, is_archived,
-                         is_deleted, created_at, updated_at, title_status, title_source)
-                    SELECT id, %s, %s, false, false, false, now(), now(), 'pending', 'initial'
+                         is_deleted, created_at, updated_at, title_status, title_source, court_unit, section)
+                    SELECT id, %s, %s, false, false, false, now(), now(), 'pending', 'initial', court_unit, primary_section
                     FROM employees WHERE employee_id = %s
                     RETURNING id, title, archived, created_at, updated_at,
                               title_status, title_source, title_generated_at,
@@ -66,6 +66,10 @@ class ConversationService:
         conversation = {
             "id": str(uuid4()),
             "owner_id": employee.employee_id,
+            "court_unit": employee.court_unit,
+            "classification": "INTERNAL",
+            "section": next((case["section"] for case in self.database.collection("cases")
+                             if case["id"] == case_id), employee.primary_section),
             "title": title[:120],
             "case_id": case_id,
             "archived": False,
@@ -91,13 +95,17 @@ class ConversationService:
 
     def owned(self, employee: Employee, conversation_id: str) -> dict | None:
         if isinstance(self.database, PostgresDatabase):
+            try:
+                UUID(conversation_id)
+            except (ValueError, TypeError, AttributeError):
+                return None
             with self.database.transaction(employee.employee_id) as connection:
                 row = connection.execute(
                     """
                     SELECT c.id, c.title, c.archived, c.created_at, c.updated_at,
                            c.title_status, c.title_source, c.title_generated_at,
                            c.case_id, c.is_pinned, c.is_archived, c.is_deleted,
-                           cs.name AS case_name
+                           cs.name AS case_name, c.court_unit, c.section, c.classification
                     FROM conversations c
                     JOIN employees e ON e.id = c.owner_employee_id
                     LEFT JOIN cases cs ON cs.id = c.case_id
@@ -122,6 +130,7 @@ class ConversationService:
                 "is_archived": row[10],
                 "is_deleted": row[11],
                 "case_name": row[12],
+                "court_unit": row[13], "section": row[14], "classification": row[15],
                 "is_manually_renamed": row[6] == "manual",
             }
 
@@ -280,6 +289,8 @@ class ConversationService:
         if not conv:
             return None
         conv["case_id"] = clean_case_id
+        conv["section"] = next((case["section"] for case in self.database.collection("cases")
+                                if case["id"] == clean_case_id), employee.primary_section)
         conv["updated_at"] = now
         if clean_case_id:
             cases = self.database.collection("cases")

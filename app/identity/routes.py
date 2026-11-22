@@ -20,7 +20,7 @@ def get_me(
     )
     if not decision.allowed:
         raise AuthorizationError
-    today = date.today()
+    today = request.app.state.policy_engine.clock.today()
     return ProfileResponse(
         employee_id=employee.employee_id,
         display_name=employee.display_name,
@@ -38,4 +38,5 @@ def get_me(
         ],
         permitted_sections=sorted(employee.permitted_sections(today)),
         roles=employee.roles,
+        classification_ceiling=employee.classification_ceiling,
     )

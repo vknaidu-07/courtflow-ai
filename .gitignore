@@ -8,3 +8,9 @@ storage/
 *.egg-info/
 desktop.ini
 .gemini/
+.aws/
+.codex/
+.venv/
+venv/
+*.pem
+*.key

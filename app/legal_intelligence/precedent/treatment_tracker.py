@@ -55,3 +55,4 @@ class TreatmentTracker:
             cited_case_id=case_id_or_citation,
             treatment_status=TreatmentStatus.UNKNOWN,
         )
+

@@ -171,3 +171,4 @@ STAGE_1_GOLD_SET: list[GoldScenario] = [
         mandatory_warnings=["Article 20(1) absolutely prohibits inflicting greater penalty than that in force at the time of the offence."],
     ),
 ]
+

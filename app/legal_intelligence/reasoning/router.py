@@ -173,3 +173,4 @@ class LegalReasoningRouter:
         )
 
         return temporal_report, statutory_bundle, guidance
+
