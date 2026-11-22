@@ -1,5 +1,23 @@
 # Attachment repair — 2026-11-22
 
+## Stage 1 database gate — completed
+
+User supplied dedicated CourtFlow Simulation connections. Validated new empty
+target and least-privilege runtime role; corrected TEST URL placeholders without
+printing/changing passwords. Applied migrations 0001–0008, seeded ten canonical
+synthetic accounts, ran all four real PostgreSQL tests, and resolved both security
+advisor findings through additive migration 0008. Final suite: 227 passed, no skips.
+
+Real AI DOCX, persisted session/history/file across application instances, and
+durable identity/revocation checks passed. Local server now runs APP_ENV=simulation,
+DEMO_MODE=false, storage=postgresql, provider=live. Login uses the synthetic account
+credentials from SEED_DEV_PASSWORD in ignored .env. UI/UX unchanged.
+
+Next user-directed priority: approved judicial/administrative source catalog,
+document provenance and citation-backed knowledge ingestion before section expansion.
+This database setup does not itself load a complete judicial knowledge base.
+Prior pending-status entries below are historical. See docs/STAGE1_VERIFICATION.md.
+
 ## Stage 1 — code implemented, database verification pending
 
 User approved continuation. Added scoped identity administration, dated authority

@@ -97,9 +97,10 @@ Official submission and approval are not implemented.
 
 Stage 1 identity/resource contracts are documented in `docs/PERMISSION_MODEL.md`.
 Migration `0007_identity_resource_boundaries` is required before persistent runtime
-use; it is prepared but awaiting verification on a dedicated simulation database.
+use. It and the additive function hardening migration 0008 have been verified on
+the dedicated CourtFlow Simulation database; the current local runtime uses it.
 Runtime preflight rejects privileged database roles and mismatched environment
 markers. Put a separate simulation runtime connection in `TEST_DATABASE_URL` for
 database tests; they refuse superuser/BYPASSRLS connections and never use the normal
 runtime URL as a fallback. Matching migration credentials must target that same
-simulation database. See `docs/STAGE1_VERIFICATION.md` for the remaining gate.
+simulation database. See `docs/STAGE1_VERIFICATION.md` for evidence and boundaries.

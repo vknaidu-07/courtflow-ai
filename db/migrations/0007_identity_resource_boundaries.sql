@@ -17,8 +17,15 @@ UPDATE conversations c SET court_unit = NULLIF(e.court_unit, ''),
     section = COALESCE((SELECT cs.section FROM cases cs WHERE cs.id = c.case_id), e.primary_section)
     FROM employees e WHERE e.id = c.owner_employee_id;
 
-INSERT INTO role_definitions(code, name) VALUES ('system_administrator', 'System administrator')
-    ON CONFLICT (code) DO NOTHING;
+-- Fresh databases have not run the synthetic employee seed yet. Bootstrap all
+-- reviewed role definitions before inserting their permission policies.
+INSERT INTO role_definitions(code, name)
+SELECT code, initcap(replace(code, '_', ' ')) FROM (VALUES
+    ('system_administrator'), ('chief_administrative_officer'),
+    ('senior_superintendent'), ('superintendent'), ('senior_assistant'),
+    ('junior_assistant'), ('record_assistant'), ('copyist'), ('computer_staff')
+) defaults(code)
+ON CONFLICT (code) DO NOTHING;
 
 -- Default capabilities match the reviewed Python role matrix. Existing configured
 -- policies (including inactive ones) are preserved rather than overwritten.

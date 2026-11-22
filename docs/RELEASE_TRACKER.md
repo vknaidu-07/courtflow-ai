@@ -1,6 +1,6 @@
 # CourtFlow AI — Release Tracker
 
-**Current Milestone:** Stage 0 stabilization; product releases require revalidation
+**Current Milestone:** Stage 1 simulation database gate verified; approved knowledge is next
 
 **Last Updated:** November 22, 2026
 
@@ -9,6 +9,10 @@ of complete releases. Current scope, gaps and release gates are tracked in
 `BLUEPRINT_GAP_ANALYSIS_AND_ROADMAP.md`; Stage 0 evidence is recorded separately
 in `STAGE0_VERIFICATION.md`. In particular, live PostgreSQL/RLS has not been
 revalidated by the offline regression suite.
+
+Update: live PostgreSQL/RLS has now been verified separately on CourtFlow
+Simulation: 227 total tests pass with no skips, and the security advisor is clear.
+See STAGE1_VERIFICATION.md. This does not certify the complete product or production pilot.
 
 ---
 

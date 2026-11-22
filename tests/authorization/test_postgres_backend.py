@@ -30,6 +30,9 @@ def postgres():
         migration = connection.execute("SELECT 1 FROM schema_migrations WHERE version = '0007_identity_resource_boundaries'").fetchone()
         if migration is None:
             pytest.fail("Stage 1 migration 0007 has not been applied to the simulation database")
+        actor = connection.execute("SELECT id FROM employees WHERE employee_id = 'SIM-EMP005'").fetchone()
+        assert actor, "Seed the canonical synthetic test court first"
+        connection.execute("SELECT set_config('app.employee_id', %s, true)", (str(actor[0]),))
         yield connection
     finally:
         connection.rollback()
@@ -37,62 +40,54 @@ def postgres():
 
 
 def test_postgres_audit_events_are_append_only(postgres):
-    row = postgres.execute("SELECT id FROM audit_events LIMIT 1").fetchone()
-    if row is None:
-        pytest.skip("PostgreSQL backend has no audit event row to exercise")
+    event_id = uuid4()
+    postgres.execute("""INSERT INTO audit_events(id, event_type, actor_employee_id)
+        VALUES (%s, 'synthetic_immutability_test', NULLIF(current_setting('app.employee_id', true), '')::uuid)""", (event_id,))
     with postgres.transaction():
         with pytest.raises(Exception):
             with postgres.transaction():
-                postgres.execute("UPDATE audit_events SET reason = reason WHERE id = %s", (row[0],))
+                postgres.execute("UPDATE audit_events SET reason = reason WHERE id = %s", (event_id,))
     with postgres.transaction():
         with pytest.raises(Exception):
             with postgres.transaction():
-                postgres.execute("DELETE FROM audit_events WHERE id = %s", (row[0],))
+                postgres.execute("DELETE FROM audit_events WHERE id = %s", (event_id,))
 
 
-def test_postgres_file_rls_is_section_scoped(postgres):
-    employees = {}
-    for employee_id in ("SIM-EMP004", "SIM-EMP005", "SIM-EMP006"):
-        row = postgres.execute(
-            "SELECT id FROM employees WHERE employee_id = %s", (employee_id,)
-        ).fetchone()
-        if row is None:
-            pytest.skip(f"PostgreSQL backend is not seeded with {employee_id}")
-        employees[employee_id] = row[0]
-    file_row = postgres.execute(
-        """
-        SELECT id FROM files
-        WHERE storage_path = 'v01-sim-emp002-2.txt'
-        """
-    ).fetchone()
-    if file_row is None:
-        pytest.skip("PostgreSQL backend is not seeded with the restricted Establishment file")
+def test_postgres_resource_scope_checks_court_clearance_and_expiry(postgres):
+    owner = postgres.execute("SELECT id, court_unit, primary_section FROM employees WHERE employee_id = 'SIM-EMP005'").fetchone()
+    assert owner
 
-    counts = {}
-    for employee_id, employee_uuid in employees.items():
-        with postgres.transaction():
-            postgres.execute(
-                "SELECT set_config('app.employee_id', %s, true)",
-                (str(employee_uuid),),
-            )
-            counts[employee_id] = postgres.execute(
-                "SELECT count(*) FROM files WHERE id = %s", (file_row[0],)
-            ).fetchone()[0]
-    # Legacy files become private; section membership alone no longer grants access.
-    assert counts == {"SIM-EMP004": 0, "SIM-EMP005": 0, "SIM-EMP006": 0}
+    def allowed(section, court, classification):
+        return postgres.execute("SELECT courtflow_resource_allowed(%s, %s, %s, %s, 'owner', 'read', 'file')",
+                                (owner[0], section, court, classification)).fetchone()[0]
+
+    assert allowed(owner[2], owner[1], 'INTERNAL')
+    assert not allowed(owner[2], 'Different synthetic court', 'INTERNAL')
+    assert not allowed(owner[2], owner[1], 'CONFIDENTIAL')
+    assert not allowed('Accounts', owner[1], 'INTERNAL')
+    admin = postgres.execute("SELECT id FROM employees WHERE employee_id = 'SIM-EMP001'").fetchone()
+    postgres.execute("SELECT set_config('app.employee_id', %s, true)", (str(admin[0]),))
+    postgres.execute("""INSERT INTO section_assignments(employee_id, section, effective_from, effective_to, is_additional_charge)
+        VALUES (%s, 'Accounts', current_date - 1, current_date + 1, true),
+               (%s, 'Nazarath', current_date - 3, current_date - 1, true)""", (owner[0], owner[0]))
+    postgres.execute("SELECT set_config('app.employee_id', %s, true)", (str(owner[0]),))
+    assert allowed('Accounts', owner[1], 'INTERNAL')
+    assert not allowed('Nazarath', owner[1], 'INTERNAL')
 
 
 def test_postgres_audit_columns_are_queryable(postgres):
+    event_id, resource_id = uuid4(), uuid4()
+    postgres.execute("""INSERT INTO audit_events(id, event_type, actor_employee_id, decision, resource_id, correlation_id)
+        VALUES (%s, 'synthetic_denial_test', NULLIF(current_setting('app.employee_id', true), '')::uuid, 'deny', %s, 'synthetic-correlation')""",
+        (event_id, resource_id))
     row = postgres.execute(
         """
         SELECT id, decision, resource_id
         FROM audit_events
-        WHERE decision = 'deny' AND resource_id IS NOT NULL
-        LIMIT 1
-        """
+        WHERE id = %s
+        """, (event_id,),
     ).fetchone()
-    if row is None:
-        pytest.skip("PostgreSQL backend has no denied resource audit row")
+    assert row is not None
     assert row[1] == "deny"
     assert row[2] is not None
 

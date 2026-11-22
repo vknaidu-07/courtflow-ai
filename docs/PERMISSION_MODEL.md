@@ -1,7 +1,8 @@
 # Stage 1 identity and resource access contract
 
-Status: implemented and tested in the offline/local-demo backends. SQL migration
-0007 is prepared; live PostgreSQL verification is pending. No frontend redesign.
+Status: implemented and tested offline and on the dedicated CourtFlow Simulation
+PostgreSQL database. Migrations 0007–0008 are applied; all four live database tests
+pass and the security advisor reports no findings. No frontend redesign.
 
 ## Identity
 
@@ -86,11 +87,11 @@ markers before any metadata/DDL write. Integration tests use only TEST_DATABASE_
 never silently DATABASE_URL, and require a simulation marker, a non-bypass role
 and the Stage 1 migration. Their test changes are rolled back.
 
-Migration 0007 prepares private file defaults, scoped read/write RLS, constrained
+Migration 0007 enforces private file defaults, scoped read/write RLS, constrained
 identity administration and case-link validation. Existing unbounded additional
 charges are excluded from access checks; their new expiry constraint is NOT VALID
-for legacy rows until those rows are reviewed. SQL grammar, policy behavior and
-advisors are not certified by offline Python tests.
+for legacy rows until those rows are reviewed. SQL execution, policy behavior and
+security advisors were checked separately from offline tests. See STAGE1_VERIFICATION.md.
 
 The FastAPI server is the trusted identity boundary for the custom session model.
 Database credentials and the employee-context setting must remain server-only.

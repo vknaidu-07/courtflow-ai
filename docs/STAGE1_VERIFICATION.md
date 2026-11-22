@@ -1,11 +1,40 @@
 # Stage 1 verification record
 
-Date: 22 November 2026. Status: code/offline verification complete; **live database
-migration and RLS verification pending the dedicated simulation connection**.
+Date: 22 November 2026. Status: **Stage 1 verified for the defined simulation scope**.
 
-No migration was applied to a hosted database. The configured Supabase project
-is inactive, TEST_DATABASE_URL is unset, and the user chose to provide a dedicated
-simulation test URL. Do not mark Stage 1 or V0.1 fully accepted yet.
+The dedicated **CourtFlow Simulation** project is now migrated and verified. The
+older inactive projects were not modified. This certifies the tested simulation
+foundation, not production readiness or the full product blueprint.
+
+## Database gate completed
+
+- Validated both connections against the same fresh, empty simulation project.
+  Corrected only the host/project/port placeholders in TEST_DATABASE_URL, preserving
+  the supplied password. Credentials remain in ignored `.env`.
+- Verified `courtflow_app` has neither superuser nor BYPASSRLS privileges.
+- Corrected migration 0007's fresh-database role bootstrap before its first
+  application; applied migrations 0001–0008 through the checked-in migration runner.
+- Seeded ten canonical synthetic accounts and marked test documents. Additional
+  lifecycle-test account remains disabled; test uploads contain synthetic data only.
+- Changed the four PostgreSQL tests to create their own rollback-only fixtures
+  rather than skipping when audit rows were absent or correctly hidden by RLS.
+- Full final suite: **227 passed, zero skipped**, one existing fitz warning.
+- Supabase security advisors initially flagged mutable search paths on two
+  existing functions. Additive migration 0008 fixed these; the final advisor result
+  was an empty findings list. Applied migrations were not edited afterward.
+- Verified real PostgreSQL login, DOCX extraction and a grounded real-AI answer.
+  A new application instance restored the existing session, two-message history
+  and downloadable file. Verified durable identity provisioning, disabling,
+  re-enabling and rejection of the old token.
+- Updated the local runtime to APP_ENV=simulation, DEMO_MODE=false and the
+  least-privilege database connection, then restarted it. `/health` reports
+  `storage=postgresql`, `provider=live`, `status=ok`; localhost login and `/me` passed.
+
+One initial pooled connection attempt hit a transient DNS failure and correctly
+stopped startup without falling back to memory. Direct/pooled connection checks
+then passed, followed by the complete application and restart checks.
+
+The earlier results below are retained as the implementation history.
 
 ## Implemented
 
@@ -69,19 +98,17 @@ These local HTTP checks preceded the final profile-only credential-preservation
 adjustment; the final automated run includes and passes that concurrency safeguard.
 No new browser automation was needed; no frontend files were edited during Stage 1.
 
-## Database work remaining
+## Initial database work list — completed
 
-1. Provide the dedicated simulation TEST_DATABASE_URL in ignored `.env`. Tests
-   require a least-privilege non-superuser/non-BYPASSRLS runtime connection.
-2. Identify matching migration credentials for that same disposable simulation
-   database. Do not reuse the inactive project's migration URL implicitly.
-3. Inspect the target and marker, apply reviewed migrations through the existing
-   runner, and seed canonical synthetic accounts in that identified environment.
-4. Run the four PostgreSQL tests, compare runtime decisions against RLS for court,
-   clearance, dated assignments and explicit sharing, and inspect security advisors.
-5. Record results and resolve any SQL/policy issues before declaring Stage 1 complete
-   or advancing to Stage 2. Migration 0007 has not been executed or SQL-parser validated.
+Dedicated test/migration connections, target inspection, migration application,
+synthetic seeding, four live PostgreSQL tests and the security advisor check are
+complete. Migration 0007 and 0008 have executed successfully on PostgreSQL.
 
-The current local demo remains running. Workspace UI/UX, production deployment
-and unrelated worktree changes are preserved. No commits have bundled the existing
-unrelated changes.
+The application is running on persistent simulation storage with its existing
+UI/UX. Production deployment, backup/restore, MFA/recovery, official workflow
+validation and approved judicial/administrative knowledge ingestion remain outside
+this gate. Next priority is a reviewed official-source catalog and document
+provenance for knowledge ingestion, ahead of broad section expansion.
+
+Advisor remediation reference:
+https://supabase.com/docs/guides/observability/advisors?lint=0011_function_search_path_mutable

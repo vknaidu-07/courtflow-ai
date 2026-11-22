@@ -1,11 +1,12 @@
 # Known limitations — Stage 0, 22 November 2026
 
-- The local server explicitly uses `DEMO_MODE=true`: metadata/history are held
-  in memory and do not survive a process restart. Uploaded bytes use local storage.
-  This is a synthetic demonstration, not durable institutional storage.
+- The local server now uses `APP_ENV=simulation`, `DEMO_MODE=false` and persistent
+  PostgreSQL metadata/history/sessions. Uploaded bytes still use local storage.
+  Application-instance persistence was verified; institutional backup/recovery,
+  encrypted object storage and production readiness are not established.
 - Database startup failures stop startup without switching storage. Live
-  PostgreSQL/RLS and backup/restore require separate Stage 1 verification against
-  an identified disposable simulation database; Stage 0 does not certify them.
+  PostgreSQL/RLS was verified in the dedicated CourtFlow Simulation project;
+  backup/restore remains separate later work. Stage 0 alone does not certify it.
 - Real AI is configured independently of database backend. Missing credentials
   result in an unavailable provider, never silent mock output. Mock AI requires
   explicit demo selection; injected offline test dependencies remain supported.

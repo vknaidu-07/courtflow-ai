@@ -1,6 +1,6 @@
 # CourtFlow AI: blueprint comparison and staged delivery plan
 
-Date: 22 November 2026. Status: PROPOSED — AWAITING USER APPROVAL.
+Date: 22 November 2026. Status: approved and verified through Stage 1; later stages proposed.
 
 Update: the user approved Stage 0 on 22 November. Its implementation and evidence
 are recorded in `STAGE0_VERIFICATION.md`. The comparison below preserves the
@@ -8,6 +8,14 @@ pre-implementation audit baseline; Stage 1 onward remain proposed.
 
 Stage 1 update: user approved continuation. Code and offline verification are
 recorded in `STAGE1_VERIFICATION.md`; live database acceptance remains pending.
+
+Latest update: the dedicated simulation database gate is complete (227 passing
+tests, no skips; migrations 0001–0008; clean security advisor result). The user
+directed the next steps toward approved judicial/administrative information.
+Prioritize the official-source catalog and minimum provenance/ingestion work
+needed for Stage 5, while retaining document and permission prerequisites. Defer
+broad section expansion and landing-page implementation until those foundations
+are accepted. The original audit and original sequence below remain the baseline.
 
 This is a planning artifact. No feature implementation, database migration,
 deployment, skill installation, or interface redesign is authorized by this document.
