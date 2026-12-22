@@ -1,0 +1,24 @@
+services:
+  courtflow-ai:
+    build: .
+    container_name: courtflow-ai
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      PORT: "8000"
+      RAG_STORAGE_DIR: /data/knowledge
+      RAG_SQLITE_PATH: /data/knowledge/courtflow_rag.sqlite
+      RAG_EMBEDDINGS_PATH: /data/knowledge/embeddings.npz
+      RAG_VECTORIZER_PATH: /data/knowledge/vectorizer.pkl
+      JUDI_CORPUS_ROOT: /data/judi_files
+    volumes:
+      - ./storage/knowledge:/data/knowledge
+      - ${JUDI_HOST_CORPUS_DIR:-C:/Users/kushw/Desktop/judi files}:/data/judi_files:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

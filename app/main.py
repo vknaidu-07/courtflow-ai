@@ -7,6 +7,7 @@ from starlette.responses import Response
 
 from app.audit.service import AuditService
 from app.clock import Clock
+from app.auth.local_store import SQLiteEmployeeRepository
 from app.auth.routes import router as auth_router
 from app.auth.service import AuthService
 from app.auth.sessions import SessionService
@@ -27,6 +28,10 @@ from app.logging import configure_logging
 from app.cases.routes import router as cases_router
 from app.cases.service import CaseService
 from app.search.routes import router as search_router
+from app.knowledge.config import get_rag_settings
+from app.knowledge.retriever import HybridRetriever
+from app.knowledge.routes import router as knowledge_router
+from app.knowledge.store import SQLiteKnowledgeStore
 from app.conversations.routes import router as conversations_router
 from app.conversations.service import ConversationService
 from app.files.routes import router as files_router
@@ -64,76 +69,9 @@ from app.identity.models import Assignment, Employee
 
 
 def seed_in_memory_defaults(app: FastAPI, settings) -> None:
-    today = date.today()
-    demo_employees = [
-        Employee(
-            "SIM-EMP005", "V. Prasad", "Junior Assistant",
-            "Sri Venkateswara District Court", "Establishment",
-            roles=["junior_assistant"]
-        ),
-        Employee(
-            "SIM-EMP006", "S. Madhavi", "Superintendent",
-            "Sri Venkateswara District Court", "Accounts",
-            roles=["superintendent"]
-        ),
-        Employee(
-            "SIM-EMP004", "K. Anitha", "Senior Assistant",
-            "Sri Venkateswara District Court", "Establishment",
-            assignments=[Assignment("Accounts", today - timedelta(days=30), today + timedelta(days=60), True)],
-            roles=["senior_assistant"]
-        ),
-        Employee(
-            "SIM-EMP001", "R. Narasimha Rao", "Bench Clerk",
-            "Sri Venkateswara District Court", "Criminal Section",
-            roles=["bench_clerk"]
-        ),
-        Employee(
-            "SIM-EMP007", "Hon. Principal District Judge", "Chief Administrative Officer",
-            "Sri Venkateswara District Court", "Administration",
-            roles=["chief_administrative_officer", "superintendent"]
-        ),
-    ]
-    for emp in demo_employees:
-        app.state.auth_service.add_employee(emp, "dev-password")
-
-    # Seed initial cases for interactive exploration
-    if hasattr(app.state.case_service, "cases") and not app.state.case_service.cases:
-        app.state.case_service.cases.extend([
-            {
-                "id": "case-demo-est-001",
-                "owner_id": "SIM-EMP005",
-                "name": "Establishment Scrutiny & Roster Verification 2024",
-                "description": "Annual verification of Senior Assistant promotion eligibility roster and section postings.",
-                "category": "Establishment Administration",
-                "section": "Establishment",
-                "reference_number": "SVDC/EST/2024/042",
-                "priority": "HIGH",
-                "status": "active",
-                "is_pinned": True,
-                "is_archived": False,
-                "is_deleted": False,
-                "created_at": today.isoformat(),
-                "updated_at": today.isoformat(),
-                "last_activity_at": today.isoformat(),
-            },
-            {
-                "id": "case-demo-crl-002",
-                "owner_id": "SIM-EMP001",
-                "name": "Sessions Case Transition Scrutiny (Crime No. 89/2024)",
-                "description": "Scrutiny of procedural compliance under BNSS 2023 for pre-July offence.",
-                "category": "Criminal Trial Scrutiny",
-                "section": "Criminal Section",
-                "reference_number": "SC/214/2024",
-                "priority": "NORMAL",
-                "status": "active",
-                "is_pinned": False,
-                "is_archived": False,
-                "is_deleted": False,
-                "created_at": today.isoformat(),
-                "updated_at": today.isoformat(),
-                "last_activity_at": today.isoformat(),
-            },
-        ])
+    # Prebuilt demo accounts and demo cases intentionally removed.
+    # Users register via /auth/signup or Continue with Google OAuth.
+    return None
 
 
 def create_app(database=None, clock: Clock | None = None, provider: ChatProvider | None = None) -> FastAPI:
@@ -174,6 +112,16 @@ def create_app(database=None, clock: Clock | None = None, provider: ChatProvider
         finally:
             if runtime_database and isinstance(database, PostgresDatabase):
                 database.close()
+            if hasattr(app.state, "knowledge_store") and app.state.knowledge_store is not None:
+                try:
+                    app.state.knowledge_store.close()
+                except Exception:
+                    pass
+            if hasattr(app.state, "employee_repository") and isinstance(app.state.employee_repository, SQLiteEmployeeRepository):
+                try:
+                    app.state.employee_repository.close()
+                except Exception:
+                    pass
 
     app = FastAPI(title="CourtFlow AI", lifespan=lifespan)
     app.add_middleware(SecurityHeadersMiddleware)
@@ -185,7 +133,12 @@ def create_app(database=None, clock: Clock | None = None, provider: ChatProvider
         app.state.employee_repository = employee_repository
         app.state.audit_service = AuditService(repository=audit_repository)
     else:
-        employee_repository = None
+        if runtime_database:
+            rag_dir = get_rag_settings().storage_dir
+            employee_repository = SQLiteEmployeeRepository(rag_dir / "courtflow_users.sqlite")
+            app.state.employee_repository = employee_repository
+        else:
+            employee_repository = None
         session_repository = None
         app.state.audit_service = AuditService(database)
     app.state.policy_engine = PolicyEngine(app.state.audit_service, clock)
@@ -209,11 +162,22 @@ def create_app(database=None, clock: Clock | None = None, provider: ChatProvider
     app.state.case_service = CaseService(database)
     app.state.conversation_service = ConversationService(database)
     app.state.file_service = FileService(database, Path("storage"))
+
+    # Initialize CourtFlow AI Knowledge & RAG subsystem
+    rag_settings = get_rag_settings()
+    rag_store = SQLiteKnowledgeStore(rag_settings.sqlite_path)
+    rag_retriever = HybridRetriever(rag_store, rag_settings)
+    app.state.knowledge_settings = rag_settings
+    app.state.knowledge_store = rag_store
+    app.state.knowledge_retriever = rag_retriever
+
     if not isinstance(database, PostgresDatabase):
         seed_in_memory_defaults(app, settings)
     app.state.runtime = {
         "demo_mode": settings.demo_mode if runtime_database else False,
         "storage": "postgresql" if isinstance(database, PostgresDatabase) else "memory",
+        "rag_storage": "sqlite_fts5_vector",
+        "rag_corpus_version": rag_store.get_corpus_version(),
         "provider": "mock" if isinstance(app.state.provider, MockProvider) else (
             "unavailable" if isinstance(app.state.provider, UnavailableProvider) else "live"
         ),
@@ -232,6 +196,7 @@ def create_app(database=None, clock: Clock | None = None, provider: ChatProvider
     app.include_router(conversations_router)
     app.include_router(files_router)
     app.include_router(search_router)
+    app.include_router(knowledge_router)
     app.mount("/static", StaticFiles(directory="app/frontend"), name="static")
     app.mount("/", StaticFiles(directory="app/frontend", html=True), name="frontend")
     return app

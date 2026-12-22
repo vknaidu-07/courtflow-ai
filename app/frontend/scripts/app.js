@@ -16,6 +16,8 @@ const state = {
 };
 
 let isSubmitting = false;
+let activeStreamAbortController = null;
+let streamAbortedByUser = false;
 
 const $ = (id) => document.getElementById(id);
 
@@ -608,7 +610,12 @@ async function selectConversation(id) {
   if (messages.length === 0) {
     showEmptyState();
   } else {
-    messages.forEach((item) => renderMessage(item.role, item.content));
+    messages.forEach((item) => renderMessage(item.role, item.content, {
+      messageId: item.id,
+      fileIds: item.file_ids || [],
+      attachments: item.attachments || [],
+    }));
+    updateRegenerateVisibility();
     scrollToBottom(true);
   }
 
@@ -677,9 +684,22 @@ function renderMarkdown(content) {
     .join("");
 }
 
-function renderMessage(role, content) {
+const UNIFIED_STARTERS = [
+  "Identify missing information in attached documents",
+  "Prepare a draft office note",
+  "Summarise attached records into a comparison table",
+  "Check a statutory section or court procedure",
+];
+
+function renderMessage(role, content, meta = {}) {
   const wrapper = document.createElement("article");
   wrapper.className = `message ${role}`;
+  if (meta.messageId) wrapper.dataset.messageId = meta.messageId;
+  wrapper.dataset.rawContent = content || "";
+  if (meta.fileIds && meta.fileIds.length) {
+    wrapper.dataset.fileIds = JSON.stringify(meta.fileIds);
+  }
+
   const label = document.createElement("span");
   label.className = "message-label";
   label.textContent = role === "user" ? "YOU" : "COURTFLOW AI — DRAFT";
@@ -689,9 +709,363 @@ function renderMessage(role, content) {
     body.innerHTML = renderMarkdown(content);
   }
   wrapper.append(label, body);
+
+  if (role === "user" && meta.attachments && meta.attachments.length > 0) {
+    const attRow = document.createElement("div");
+    attRow.className = "msg-attachments";
+    meta.attachments.forEach((att) => {
+      const chip = document.createElement("span");
+      chip.className = "msg-att-chip";
+      chip.innerHTML = `<i data-lucide="paperclip" class="lucide-sm"></i> <span>${escapeHtml(att.filename || "attachment")}</span>`;
+      attRow.appendChild(chip);
+    });
+    wrapper.appendChild(attRow);
+  }
+
+  if (role === "user" && content) {
+    attachUserActions(wrapper);
+  } else if (role === "assistant" && content) {
+    attachAssistantActions(wrapper, { content });
+  }
+
   $("messages").append(wrapper);
+  refreshIcons(wrapper);
   scrollToBottom(true);
   return body;
+}
+
+function updateRegenerateVisibility() {
+  const allAssistant = document.querySelectorAll("#messages .message.assistant");
+  allAssistant.forEach((msg, idx) => {
+    const regenBtn = msg.querySelector('[data-action="regen"]');
+    if (regenBtn) {
+      regenBtn.classList.toggle("hidden", idx !== allAssistant.length - 1);
+    }
+  });
+}
+
+function attachUserActions(wrapper) {
+  if (!wrapper || wrapper.querySelector(".message-actions")) return;
+  const bar = document.createElement("div");
+  bar.className = "message-actions";
+
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className = "msg-action-btn";
+  copyBtn.title = "Copy prompt";
+  copyBtn.innerHTML = '<i data-lucide="copy" class="lucide-sm"></i><span>Copy</span>';
+  copyBtn.onclick = () => copyMessageText(wrapper.dataset.rawContent || "", copyBtn);
+
+  const editBtn = document.createElement("button");
+  editBtn.type = "button";
+  editBtn.className = "msg-action-btn";
+  editBtn.title = "Edit and resend prompt";
+  editBtn.innerHTML = '<i data-lucide="edit-3" class="lucide-sm"></i><span>Edit</span>';
+  editBtn.onclick = () => startInlineEdit(wrapper);
+
+  bar.append(copyBtn, editBtn);
+  wrapper.appendChild(bar);
+  refreshIcons(bar);
+}
+
+function attachAssistantActions(wrapper, opts = {}) {
+  if (!wrapper) return;
+  if (typeof opts.content === "string") {
+    wrapper.dataset.rawContent = opts.content;
+  }
+  const existing = wrapper.querySelector(".message-actions");
+  if (existing) existing.remove();
+
+  const rawText = wrapper.dataset.rawContent || "";
+  if (!rawText.trim()) return;
+
+  const bar = document.createElement("div");
+  bar.className = "message-actions";
+
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className = "msg-action-btn";
+  copyBtn.title = "Copy response text";
+  copyBtn.innerHTML = '<i data-lucide="copy" class="lucide-sm"></i><span>Copy</span>';
+  copyBtn.onclick = () => copyMessageText(wrapper.dataset.rawContent || "", copyBtn);
+
+  const docxBtn = document.createElement("button");
+  docxBtn.type = "button";
+  docxBtn.className = "msg-action-btn";
+  docxBtn.title = "Download formatted Word (.docx) draft";
+  docxBtn.innerHTML = '<i data-lucide="file-text" class="lucide-sm"></i><span>DOCX</span>';
+  docxBtn.onclick = () => exportMessageDocx(wrapper.dataset.rawContent || "", docxBtn);
+
+  const printBtn = document.createElement("button");
+  printBtn.type = "button";
+  printBtn.className = "msg-action-btn";
+  printBtn.title = "Print or Save as PDF";
+  printBtn.innerHTML = '<i data-lucide="printer" class="lucide-sm"></i><span>Print / PDF</span>';
+  printBtn.onclick = () => printMessageDraft(wrapper.dataset.rawContent || "");
+
+  const regenBtn = document.createElement("button");
+  regenBtn.type = "button";
+  regenBtn.className = "msg-action-btn";
+  regenBtn.dataset.action = "regen";
+  regenBtn.title = "Regenerate this response";
+  regenBtn.innerHTML = '<i data-lucide="rotate-cw" class="lucide-sm"></i><span>Regenerate</span>';
+  regenBtn.onclick = () => regenerateFromMessage(wrapper);
+
+  bar.append(copyBtn, docxBtn, printBtn, regenBtn);
+  wrapper.appendChild(bar);
+  refreshIcons(bar);
+  updateRegenerateVisibility();
+}
+
+async function copyMessageText(text, btn) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    if (btn) {
+      const orig = btn.innerHTML;
+      btn.classList.add("copied");
+      btn.innerHTML = '<i data-lucide="check" class="lucide-sm"></i><span>Copied</span>';
+      refreshIcons(btn);
+      setTimeout(() => {
+        btn.classList.remove("copied");
+        btn.innerHTML = orig;
+        refreshIcons(btn);
+      }, 1800);
+    }
+  } catch (err) {
+    alert(`Could not copy text: ${err.message}`);
+  }
+}
+
+async function exportMessageDocx(content, btn) {
+  if (!state.conversationId || !content.trim()) return;
+  const orig = btn ? btn.innerHTML : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i data-lucide="loader-2" class="lucide-sm"></i><span>Exporting…</span>';
+    refreshIcons(btn);
+  }
+  try {
+    const res = await api(`/conversations/${state.conversationId}/export-docx`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: state.conversationTitle || "CourtFlow Draft",
+        content,
+      }),
+    });
+    const blob = await res.blob();
+    const disp = res.headers.get("Content-Disposition") || "";
+    const match = /filename="([^"]+)"/.exec(disp);
+    const filename = match ? match[1] : "courtflow_draft.docx";
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    alert(`Could not export DOCX: ${err.message}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = orig;
+      refreshIcons(btn);
+    }
+  }
+}
+
+function printMessageDraft(content) {
+  if (!content.trim()) return;
+  const win = window.open("", "_blank", "width=880,height=720");
+  if (!win) {
+    alert("Popup blocked. Allow popups for this site to print or save as PDF.");
+    return;
+  }
+  const officer = state.profile
+    ? `${escapeHtml(state.profile.display_name)} (${escapeHtml(state.profile.designation)})`
+    : "CourtFlow Officer";
+  const section = escapeHtml(state.profile?.primary_section || "District Court");
+  const title = escapeHtml(state.conversationTitle || "CourtFlow Working Draft");
+  const today = new Date().toISOString().slice(0, 10);
+  const rendered = renderMarkdown(content);
+
+  win.document.write(`<!doctype html>
+<html><head><meta charset="utf-8"><title>${title}</title>
+<style>
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #111; max-width: 780px; margin: 36px auto; padding: 0 24px; line-height: 1.6; }
+  .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: #9b1c1c; margin-bottom: 6px; }
+  h1.doc-title { font-size: 22px; margin: 0 0 6px; }
+  .meta { font-size: 12px; color: #555; border-bottom: 1px solid #ccc; padding-bottom: 12px; margin-bottom: 20px; }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 13px; }
+  th, td { border: 1px solid #999; padding: 6px 10px; text-align: left; }
+  th { background: #f2f2f2; }
+  blockquote { border-left: 3px solid #9b1c1c; margin: 12px 0; padding: 6px 12px; color: #333; background: #fafafa; }
+  pre, code { font-family: Consolas, monospace; font-size: 12px; background: #f5f5f5; }
+  pre { padding: 10px; border-radius: 4px; overflow-x: auto; }
+  .footer { margin-top: 32px; padding-top: 10px; border-top: 1px solid #ddd; font-size: 11px; color: #666; }
+  @media print { body { margin: 12mm; } }
+</style></head>
+<body>
+  <div class="eyebrow">COURTFLOW AI — WORKING DRAFT (NOT AN OFFICIAL COURT RECORD)</div>
+  <h1 class="doc-title">${title}</h1>
+  <div class="meta">Prepared for: ${officer} &nbsp;|&nbsp; Section: ${section} &nbsp;|&nbsp; Date: ${today}</div>
+  <div class="content">${rendered}</div>
+  <div class="footer">Verify all citations, dates, and statutory provisions against original court records before official use.</div>
+</body></html>`);
+  win.document.close();
+  win.focus();
+  setTimeout(() => win.print(), 250);
+}
+
+function startInlineEdit(wrapper) {
+  if (isSubmitting) return;
+  const body = wrapper.querySelector(".message-body");
+  const actions = wrapper.querySelector(".message-actions");
+  if (!body || wrapper.querySelector(".msg-edit-box")) return;
+
+  const original = wrapper.dataset.rawContent || "";
+  body.classList.add("hidden");
+  if (actions) actions.classList.add("hidden");
+
+  const box = document.createElement("div");
+  box.className = "msg-edit-box";
+  const ta = document.createElement("textarea");
+  ta.className = "msg-edit-textarea";
+  ta.value = original;
+  const btnRow = document.createElement("div");
+  btnRow.className = "msg-edit-actions";
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "btn-secondary";
+  cancelBtn.textContent = "Cancel";
+
+  const saveBtn = document.createElement("button");
+  saveBtn.type = "button";
+  saveBtn.className = "btn-primary";
+  saveBtn.textContent = "Save & resend";
+
+  const restore = () => {
+    box.remove();
+    body.classList.remove("hidden");
+    if (actions) actions.classList.remove("hidden");
+  };
+  cancelBtn.onclick = restore;
+
+  saveBtn.onclick = async () => {
+    const edited = ta.value.trim();
+    if (!edited) return;
+    let preservedFileIds = [];
+    try {
+      preservedFileIds = JSON.parse(wrapper.dataset.fileIds || "[]");
+    } catch {}
+    const msgId = wrapper.dataset.messageId;
+    if (msgId && state.conversationId) {
+      try {
+        await api(`/conversations/${state.conversationId}/messages/from/${msgId}`, {
+          method: "DELETE",
+        });
+      } catch (err) {
+        alert(`Could not replace message: ${err.message}`);
+        return;
+      }
+    }
+    // Remove this message and all messages after it from DOM
+    let node = wrapper;
+    while (node) {
+      const next = node.nextSibling;
+      node.remove();
+      node = next;
+    }
+    $("message-input").value = edited;
+    if (preservedFileIds.length > 0) {
+      state.pendingFiles = preservedFileIds.map((fid) => ({
+        id: fid,
+        filename: "attached file",
+      }));
+      // Try to keep friendly names from attachment chips
+      const chipNames = Array.from(wrapper.querySelectorAll(".msg-att-chip span")).map((s) => s.textContent);
+      state.pendingFiles.forEach((f, idx) => {
+        if (chipNames[idx]) f.filename = chipNames[idx];
+      });
+      renderChips();
+    }
+    autoResizeTextarea($("message-input"));
+    $("composer").requestSubmit();
+  };
+
+  btnRow.append(cancelBtn, saveBtn);
+  box.append(ta, btnRow);
+  body.after(box);
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+
+async function regenerateFromMessage(assistantWrapper) {
+  if (isSubmitting || !state.conversationId) return;
+  // Find immediately preceding user message
+  let prev = assistantWrapper.previousElementSibling;
+  while (prev && !prev.classList.contains("user")) {
+    prev = prev.previousElementSibling;
+  }
+  if (!prev) return;
+
+  const promptText = (prev.dataset.rawContent || "").trim();
+  if (!promptText) return;
+
+  let preservedFileIds = [];
+  try {
+    preservedFileIds = JSON.parse(prev.dataset.fileIds || "[]");
+  } catch {}
+  const chipNames = Array.from(prev.querySelectorAll(".msg-att-chip span")).map((s) => s.textContent);
+
+  const userMsgId = prev.dataset.messageId;
+  if (userMsgId) {
+    try {
+      await api(`/conversations/${state.conversationId}/messages/from/${userMsgId}`, {
+        method: "DELETE",
+      });
+    } catch (err) {
+      alert(`Could not regenerate: ${err.message}`);
+      return;
+    }
+  }
+  // Remove preceding user message and everything after it so resend stays clean
+  let node = prev;
+  while (node) {
+    const next = node.nextSibling;
+    node.remove();
+    node = next;
+  }
+  $("message-input").value = promptText;
+  if (preservedFileIds.length > 0) {
+    state.pendingFiles = preservedFileIds.map((fid, idx) => ({
+      id: fid,
+      filename: chipNames[idx] || "attached file",
+    }));
+    renderChips();
+  }
+  autoResizeTextarea($("message-input"));
+  $("composer").requestSubmit();
+}
+
+function setStopButtonVisible(visible) {
+  const stopBtn = $("stop-generation-btn");
+  if (!stopBtn) return;
+  stopBtn.classList.toggle("hidden", !visible);
 }
 
 function renderChips() {
@@ -720,15 +1094,17 @@ function renderChips() {
 
 function showEmptyState() {
   const container = $("messages");
+  const buttonsHtml = UNIFIED_STARTERS
+    .map((text) => `<button type="button">${escapeHtml(text)}</button>`)
+    .join("");
   container.innerHTML = `
     <div class="empty-state" id="empty-state">
       <p class="eyebrow">BEGIN WITH AN INSTRUCTION</p>
       <h2>The conversation is your workspace.</h2>
       <div class="suggestions">
-        <button type="button">Identify missing information</button>
-        <button type="button">Prepare a draft office note</button>
-        <button type="button">Summarise a set of records</button>
+        ${buttonsHtml}
       </div>
+      <p class="suggestions-hint">Tip: Drag &amp; drop multiple PDF, DOCX, XLSX, or TXT files anywhere in this chat.</p>
     </div>
   `;
   attachSuggestionListeners();
@@ -1195,44 +1571,124 @@ async function handleSidebarSearch(query) {
 }
 
 /* ------------------- ATTACHMENTS & UPLOAD ------------------- */
-$("file-input").onchange = async () => {
-  const file = $("file-input").files[0];
-  if (!file) return;
-  const form = new FormData();
-  form.append("file", file);
-  if (state.currentCaseId) {
-    form.append("case_id", state.currentCaseId);
+async function uploadFilesToComposer(fileList) {
+  const files = Array.from(fileList || []);
+  if (files.length === 0) return;
+
+  const allowedExt = [".txt", ".pdf", ".docx", ".xlsx"];
+  const valid = [];
+  const rejected = [];
+  for (const file of files) {
+    const lower = (file.name || "").toLowerCase();
+    if (allowedExt.some((ext) => lower.endsWith(ext))) {
+      valid.push(file);
+    } else {
+      rejected.push(file.name);
+    }
   }
-  $("file-status").textContent = "Uploading…";
+  if (rejected.length > 0) {
+    alert(`Unsupported file type(s) skipped: ${rejected.join(", ")}. Allowed: PDF, DOCX, XLSX, TXT.`);
+  }
+  if (valid.length === 0) return;
+
+  const failed = [];
+  for (let i = 0; i < valid.length; i++) {
+    const file = valid[i];
+    const form = new FormData();
+    form.append("file", file);
+    if (state.currentCaseId) {
+      form.append("case_id", state.currentCaseId);
+    }
+    $("file-status").textContent = valid.length > 1
+      ? `Uploading ${i + 1} of ${valid.length}…`
+      : "Uploading…";
+    try {
+      const uploaded = await (await api("/files/upload", { method: "POST", body: form })).json();
+      if (!state.pendingFiles.some((f) => f.id === uploaded.id)) {
+        state.pendingFiles.push(uploaded);
+      }
+      renderChips();
+    } catch (err) {
+      failed.push(`${file.name} (${err.message})`);
+    }
+  }
+  $("file-status").textContent = failed.length > 0 ? `${failed.length} upload(s) failed.` : "";
+  if (failed.length > 0) {
+    alert(`Could not upload:\n- ${failed.join("\n- ")}`);
+  }
+}
+
+$("file-input").onchange = async () => {
   try {
-    const uploaded = await (await api("/files/upload", { method: "POST", body: form })).json();
-    state.pendingFiles.push(uploaded);
-    renderChips();
-    $("file-status").textContent = "";
-  } catch (err) {
-    $("file-status").textContent = "Upload failed.";
-    alert(`Could not upload file: ${err.message}`);
+    await uploadFilesToComposer($("file-input").files);
   } finally {
     $("file-input").value = "";
   }
 };
 
 $("case-file-upload-input").onchange = async () => {
-  const file = $("case-file-upload-input").files[0];
-  if (!file || !state.currentCaseId) return;
-  const form = new FormData();
-  form.append("file", file);
-  form.append("case_id", state.currentCaseId);
+  const files = Array.from($("case-file-upload-input").files || []);
+  if (files.length === 0 || !state.currentCaseId) return;
+  const failed = [];
   try {
-    await api("/files/upload", { method: "POST", body: form });
+    for (const file of files) {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("case_id", state.currentCaseId);
+      try {
+        await api("/files/upload", { method: "POST", body: form });
+      } catch (err) {
+        failed.push(`${file.name} (${err.message})`);
+      }
+    }
     await openCaseWorkspace(state.currentCaseId);
     await loadAppData();
-  } catch (err) {
-    alert(`Case file upload failed: ${err.message}`);
+    if (failed.length > 0) {
+      alert(`Some case uploads failed:\n- ${failed.join("\n- ")}`);
+    }
   } finally {
     $("case-file-upload-input").value = "";
   }
 };
+
+// Drag-and-drop onto chat workspace
+(function initChatDragAndDrop() {
+  const chatView = $("chat-view");
+  const overlay = $("drop-overlay");
+  if (!chatView || !overlay) return;
+  let dragDepth = 0;
+
+  const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+
+  chatView.addEventListener("dragenter", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth += 1;
+    overlay.classList.remove("hidden");
+    refreshIcons(overlay);
+  });
+
+  chatView.addEventListener("dragover", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  });
+
+  chatView.addEventListener("dragleave", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) overlay.classList.add("hidden");
+  });
+
+  chatView.addEventListener("drop", async (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    overlay.classList.add("hidden");
+    await uploadFilesToComposer(e.dataTransfer.files);
+  });
+})();
 
 /* ------------------- COMPOSER & STREAMING ------------------- */
 $("message-input").oninput = (e) => {
@@ -1258,6 +1714,11 @@ $("composer").onsubmit = async (event) => {
   if (!content) return;
 
   isSubmitting = true;
+  if (typeof streamAbortedByUser !== "undefined") streamAbortedByUser = false;
+  const abortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  if (typeof activeStreamAbortController !== "undefined") activeStreamAbortController = abortCtrl;
+  if (typeof setStopButtonVisible === "function") setStopButtonVisible(true);
+
   const submittedFiles = [...state.pendingFiles];
   const submitBtn = $("composer").querySelector('button[type="submit"]');
   if (submitBtn) {
@@ -1265,6 +1726,12 @@ $("composer").onsubmit = async (event) => {
     submitBtn.innerHTML = '<i data-lucide="loader-2" class="lucide-sm"></i> Sending…';
     refreshIcons(submitBtn);
   }
+
+  let assistant = null;
+  let accumulatedText = "";
+  let messageCitations = [];
+  let messageDepts = [];
+  let messageMeta = null;
 
   try {
     // If no active conversation, create one (independent if no case, or inside current case)
@@ -1277,7 +1744,7 @@ $("composer").onsubmit = async (event) => {
     autoResizeTextarea($("message-input"));
 
     const fileIds = state.pendingFiles.map((f) => f.id);
-    const fileNames = state.pendingFiles.map((f) => f.filename);
+    const attachmentsMeta = state.pendingFiles.map((f) => ({ id: f.id, filename: f.filename }));
     state.pendingFiles = [];
     renderChips();
     $("file-status").textContent = "";
@@ -1285,26 +1752,45 @@ $("composer").onsubmit = async (event) => {
     const emptyState = $("empty-state");
     if (emptyState) emptyState.remove();
 
-    const userDisplay = fileNames.length > 0 ? `${content}\n\n[Attached: ${fileNames.join(", ")}]` : content;
-    renderMessage("user", userDisplay);
+    const userBody = renderMessage("user", content, {
+      fileIds,
+      attachments: attachmentsMeta,
+    });
+    const userWrapper = userBody && userBody.closest ? userBody.closest(".message") : null;
 
-    const assistant = renderMessage("assistant", "");
+    assistant = renderMessage("assistant", "");
+    const assistantWrapper = assistant && assistant.closest ? assistant.closest(".message") : null;
     scrollToBottom(true);
 
-    const response = await api(`/conversations/${state.conversationId}/messages`, {
+    const fetchOpts = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content, file_ids: fileIds }),
-    });
+    };
+    if (abortCtrl) fetchOpts.signal = abortCtrl.signal;
+
+    const response = await api(`/conversations/${state.conversationId}/messages`, fetchOpts);
 
     let followScroll = true;
-    let accumulatedText = "";
     let completed = false;
 
     for await (const event of readChatEvents(response)) {
       followScroll = isNearBottom();
       if (event.type === "error") {
         throw new Error(event.message || "Could not generate a response. Please try again.");
+      }
+      if (event.type === "citations") {
+        messageCitations = Array.isArray(event.citations) ? event.citations : [];
+        messageDepts = Array.isArray(event.departments) ? event.departments : [];
+      }
+      if (event.type === "meta") {
+        messageMeta = event;
+        if (event.user_message_id && userWrapper) {
+          userWrapper.dataset.messageId = event.user_message_id;
+        }
+        if (event.assistant_message_id && assistantWrapper) {
+          assistantWrapper.dataset.messageId = event.assistant_message_id;
+        }
       }
       if (event.type === "done") completed = true;
       if (event.type === "title" && event.title) {
@@ -1330,20 +1816,46 @@ $("composer").onsubmit = async (event) => {
     if (!completed) throw new Error("The response was interrupted. Please try again.");
     if (accumulatedText) {
       assistant.innerHTML = renderMarkdown(accumulatedText);
-    }
-  } catch (err) {
-    // Preserve message on submission failure
-    $("message-input").value = content;
-    for (const file of submittedFiles) {
-      if (!state.pendingFiles.some((pending) => pending.id === file.id)) {
-        state.pendingFiles.push(file);
+      if (assistantWrapper && typeof attachAssistantActions === "function") {
+        attachAssistantActions(assistantWrapper, { content: accumulatedText });
       }
     }
-    renderChips();
-    autoResizeTextarea($("message-input"));
-    alert(`Could not send instruction: ${err.message}`);
+    if (messageCitations.length > 0 || messageDepts.length > 0 || messageMeta) {
+      renderCitationBar(assistant, messageCitations, messageDepts, messageMeta);
+    }
+  } catch (err) {
+    const wasStopped = (typeof streamAbortedByUser !== "undefined" && streamAbortedByUser)
+      || (err && err.name === "AbortError");
+    if (wasStopped) {
+      const assistantWrapper = assistant && assistant.closest ? assistant.closest(".message") : null;
+      if (assistant && !accumulatedText) {
+        assistant.innerHTML = '<p class="muted"><em>Generation stopped.</em></p>';
+      } else if (assistantWrapper && typeof document !== "undefined") {
+        const note = document.createElement("div");
+        note.className = "msg-stopped-note";
+        note.textContent = "Generation stopped before completion.";
+        assistantWrapper.appendChild(note);
+        if (typeof attachAssistantActions === "function") {
+          attachAssistantActions(assistantWrapper, { content: accumulatedText });
+        }
+      }
+    } else {
+      // Preserve message on submission failure
+      $("message-input").value = content;
+      for (const file of submittedFiles) {
+        if (!state.pendingFiles.some((pending) => pending.id === file.id)) {
+          state.pendingFiles.push(file);
+        }
+      }
+      renderChips();
+      autoResizeTextarea($("message-input"));
+      alert(`Could not send instruction: ${err.message}`);
+    }
   } finally {
     isSubmitting = false;
+    if (typeof activeStreamAbortController !== "undefined") activeStreamAbortController = null;
+    if (typeof streamAbortedByUser !== "undefined") streamAbortedByUser = false;
+    if (typeof setStopButtonVisible === "function") setStopButtonVisible(false);
     if (submitBtn) {
       submitBtn.disabled = false;
       submitBtn.innerHTML = '<i data-lucide="send" class="lucide-sm"></i> Send instruction';
@@ -1355,6 +1867,16 @@ $("composer").onsubmit = async (event) => {
 
   await loadAppData();
 };
+
+const stopGenBtn = $("stop-generation-btn");
+if (stopGenBtn) {
+  stopGenBtn.onclick = () => {
+    if (activeStreamAbortController) {
+      streamAbortedByUser = true;
+      activeStreamAbortController.abort();
+    }
+  };
+}
 
 /* ------------------- EVENT LISTENERS ------------------- */
 $("login-form").onsubmit = async (event) => {
@@ -1481,3 +2003,271 @@ initThemeSwitcher();
 attachSuggestionListeners();
 initSession();
 refreshIcons();
+
+// ==========================================================================
+// COURTFLOW AI — CITATIONS BAR, AUTHENTICATED PDF SOURCE VIEWER & LEGAL LIBRARY
+// ==========================================================================
+function renderCitationBar(container, citations, departments, meta) {
+  if (!container) return;
+  const bar = document.createElement("div");
+  bar.className = "rag-sources-bar";
+
+  if (departments && departments.length > 0) {
+    const dt = document.createElement("div");
+    dt.className = "rag-sources-title";
+    dt.textContent = "Documented Administrative Section";
+    bar.appendChild(dt);
+
+    const dl = document.createElement("div");
+    dl.className = "rag-sources-list";
+    departments.forEach((d) => {
+      const chip = document.createElement("span");
+      chip.className = "rag-source-chip";
+      const label = document.createElement("span");
+      label.textContent = d.section || "Court Section";
+      chip.title = d.role || "";
+      chip.appendChild(label);
+      dl.appendChild(chip);
+    });
+    bar.appendChild(dl);
+  }
+
+  if (citations && citations.length > 0) {
+    const title = document.createElement("div");
+    title.className = "rag-sources-title";
+    title.textContent = `Sources (${citations.length})`;
+    bar.appendChild(title);
+
+    const list = document.createElement("div");
+    list.className = "rag-sources-list";
+    citations.forEach((cit) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "rag-source-chip";
+      const cid = document.createElement("span");
+      cid.className = "rag-cid";
+      cid.textContent = `[${cit.citation_id || "SRC"}]`;
+      const name = document.createElement("span");
+      name.className = "rag-chip-title";
+      name.textContent = cit.title || cit.doc_id;
+      const pg = document.createElement("span");
+      pg.className = "rag-cid";
+      pg.textContent = cit.page_label || "";
+      btn.title = `${cit.title || ""} (${cit.page_label || ""}) — Click to verify source`;
+      btn.appendChild(cid);
+      btn.appendChild(name);
+      if (cit.page_label) btn.appendChild(pg);
+      btn.addEventListener("click", () => openSourceViewer(cit));
+      list.appendChild(btn);
+    });
+    bar.appendChild(list);
+  }
+
+  if (meta) {
+    const mline = document.createElement("div");
+    mline.className = "rag-meta-line";
+    const cv = meta.citation_validation;
+    const validLabel = cv && cv.referenced && cv.referenced.length > 0
+      ? `citations validated: ${cv.valid.length}/${cv.referenced.length}`
+      : "";
+    const modeLabel = meta.deterministic_fallback ? "direct source mode" : "";
+    mline.textContent = [validLabel, modeLabel].filter(Boolean).join(" · ");
+    if (mline.textContent) bar.appendChild(mline);
+  }
+
+  container.appendChild(bar);
+}
+
+function openSourceViewer(cit) {
+  const modal = $("source-viewer-modal");
+  if (!modal) return;
+  $("sv-meta-label").textContent = `${cit.doc_id || ""} · ${cit.category || "Legal Source"} · ${cit.page_label || ""}`;
+  $("sv-title").textContent = cit.title || cit.doc_id || "Source Document";
+  $("sv-excerpt").textContent = cit.excerpt || "No excerpt available.";
+
+  const pills = $("sv-pills");
+  pills.innerHTML = "";
+  [cit.provision, cit.jurisdiction, cit.current_status, cit.extraction_quality && `extraction: ${cit.extraction_quality}`]
+    .filter(Boolean)
+    .forEach((txt) => {
+      const sp = document.createElement("span");
+      sp.className = "pill pill-category";
+      sp.textContent = txt;
+      pills.appendChild(sp);
+    });
+
+  const pdfUrl = cit.pdf_url || `/knowledge/sources/${cit.doc_id}/pdf`;
+  $("sv-pdf-frame").src = pdfUrl;
+  $("sv-open-link").href = pdfUrl;
+  modal.classList.remove("hidden");
+  refreshIcons(modal);
+}
+
+function closeSourceViewer() {
+  const modal = $("source-viewer-modal");
+  if (!modal) return;
+  modal.classList.add("hidden");
+  const frame = $("sv-pdf-frame");
+  if (frame) frame.src = "about:blank";
+}
+
+async function openLegalLibrary() {
+  const modal = $("legal-library-modal");
+  if (!modal) return;
+  modal.classList.remove("hidden");
+  refreshIcons(modal);
+  try {
+    const res = await api("/knowledge/stats");
+    const st = await res.json();
+    $("ll-stats").textContent = `${st.documents_approved || 0} APPROVED DOCS · ${(st.chunks_total || 0).toLocaleString()} CHUNKS · ${(st.pages_total || 0).toLocaleString()} PAGES · ${st.documents_quarantined || 0} QUARANTINED/OCR`;
+  } catch (e) {
+    $("ll-stats").textContent = "INTERNAL JUDI KNOWLEDGE REPOSITORY";
+  }
+  const input = $("ll-search-input");
+  if (input) input.focus();
+}
+
+async function runLegalLibrarySearch() {
+  const q = ($("ll-search-input")?.value || "").trim();
+  const box = $("ll-results");
+  if (!box) return;
+  box.innerHTML = "";
+  if (!q) return;
+  try {
+    const res = await api(`/knowledge/search?q=${encodeURIComponent(q)}&top_k=8`);
+    const data = await res.json();
+    if (!data.results || data.results.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "ll-item-excerpt";
+      empty.textContent = "No matching authorized passages found in the internal JUDI repository.";
+      box.appendChild(empty);
+      return;
+    }
+    const meta = document.createElement("div");
+    meta.className = "rag-meta-line";
+    meta.textContent = `${data.results.length} result${data.results.length === 1 ? "" : "s"}`;
+    box.appendChild(meta);
+
+    data.results.forEach((cit) => {
+      const item = document.createElement("div");
+      item.className = "ll-item";
+      const t = document.createElement("div");
+      t.className = "ll-item-title";
+      t.textContent = cit.title || cit.doc_id;
+      const m = document.createElement("div");
+      m.className = "ll-item-meta";
+      m.textContent = `${cit.doc_id} · ${cit.provision || cit.category} · ${cit.page_label || ""} · ${cit.current_status || ""}`;
+      const ex = document.createElement("div");
+      ex.className = "ll-item-excerpt";
+      ex.textContent = cit.excerpt || "";
+      item.appendChild(t);
+      item.appendChild(m);
+      item.appendChild(ex);
+      item.addEventListener("click", () => {
+        $("legal-library-modal").classList.add("hidden");
+        openSourceViewer(cit);
+      });
+      box.appendChild(item);
+    });
+  } catch (err) {
+    const e = document.createElement("div");
+    e.className = "ll-item-excerpt";
+    e.textContent = `Search failed: ${err.message}`;
+    box.appendChild(e);
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  $("sv-close")?.addEventListener("click", closeSourceViewer);
+  $("sv-done-btn")?.addEventListener("click", closeSourceViewer);
+  $("open-legal-library")?.addEventListener("click", openLegalLibrary);
+  $("ll-close")?.addEventListener("click", () => $("legal-library-modal")?.classList.add("hidden"));
+  $("ll-done-btn")?.addEventListener("click", () => $("legal-library-modal")?.classList.add("hidden"));
+  $("ll-search-btn")?.addEventListener("click", runLegalLibrarySearch);
+  $("ll-search-input")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      runLegalLibrarySearch();
+    }
+  });
+});
+
+// ==========================================================================
+// AUTH MODE TABS, SIGNUP & GOOGLE OAUTH STATUS HANDLING
+// ==========================================================================
+function setAuthMode(mode) {
+  const isSignup = mode === "signup";
+  $("tab-signin")?.classList.toggle("active", !isSignup);
+  $("tab-signup")?.classList.toggle("active", isSignup);
+  $("tab-signin")?.setAttribute("aria-selected", String(!isSignup));
+  $("tab-signup")?.setAttribute("aria-selected", String(isSignup));
+  $("signin-panel")?.classList.toggle("hidden", isSignup);
+  $("signup-panel")?.classList.toggle("hidden", !isSignup);
+  if ($("login-error")) $("login-error").textContent = "";
+  if ($("signup-error")) $("signup-error").textContent = "";
+}
+
+async function enterWorkspaceAfterAuth() {
+  $("login-view").classList.add("hidden");
+  $("workspace-view").classList.remove("hidden");
+  await loadProfile();
+  await loadAppData();
+  const lastConvId = localStorage.getItem("courtflow_active_conv_id");
+  if (lastConvId && state.conversations.some((c) => c.id === lastConvId)) {
+    await openConversation(lastConvId);
+  } else {
+    showEmptyState();
+  }
+  refreshIcons();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  $("tab-signin")?.addEventListener("click", () => setAuthMode("signin"));
+  $("tab-signup")?.addEventListener("click", () => setAuthMode("signup"));
+  $("switch-to-signup")?.addEventListener("click", () => setAuthMode("signup"));
+  $("switch-to-signin")?.addEventListener("click", () => setAuthMode("signin"));
+
+  // Check URL auth_error query param (e.g. from Google OAuth callback)
+  const params = new URLSearchParams(window.location.search);
+  const authError = params.get("auth_error");
+  if (authError) {
+    const messages = {
+      google_not_configured: "Google Sign-In is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env and restart the server.",
+      google_cancelled: "Google Sign-In was cancelled.",
+      google_state_invalid: "Google Sign-In session expired. Please try again.",
+      google_failed: "Google Sign-In failed. Please try again or use Email & Password.",
+    };
+    const msg = messages[authError] || "Authentication could not be completed.";
+    if ($("login-error")) $("login-error").textContent = msg;
+    if ($("signup-error")) $("signup-error").textContent = msg;
+    window.history.replaceState({}, document.title, window.location.pathname);
+  }
+
+  $("signup-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    $("signup-error").textContent = "";
+    try {
+      const res = await fetch("/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: $("signup-name").value.trim(),
+          email: $("signup-email").value.trim(),
+          password: $("signup-password").value,
+          designation: $("signup-designation").value,
+          primary_section: $("signup-section").value,
+          court_unit: $("signup-court").value.trim(),
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        const detail = typeof err.detail === "string" ? err.detail : "Could not create account. Check all fields.";
+        $("signup-error").textContent = detail;
+        return;
+      }
+      await enterWorkspaceAfterAuth();
+    } catch {
+      $("signup-error").textContent = "Could not connect to server. Please try again.";
+    }
+  });
+});

@@ -5,20 +5,29 @@ import logging
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 from app.agent.orchestrator import Orchestrator
 from app.agent.title_generator import TitleGenerator
 from app.auth.routes import get_current_employee
+from app.conversations.export_docx import build_draft_docx, safe_docx_filename
 from app.conversations.schemas import (
     ConversationCreate,
     ConversationUpdate,
+    ExportDocxRequest,
     MessageCreate,
     MoveConversation,
     PinConversation,
 )
 from app.errors import AuthorizationError
 from app.identity.models import Employee
+from app.knowledge.rag_service import (
+    build_deterministic_exact_answer,
+    build_rag_prompt_block,
+    match_department_routing,
+    sanitize_invalid_citations,
+    validate_citations,
+)
 from app.providers.base import ProviderError
 from app.authorization.resources import require_resource, resource_decision
 
@@ -99,7 +108,67 @@ def get_messages(
     employee: Employee = Depends(get_current_employee),
 ) -> list[dict]:
     _conversation(request, employee, conversation_id)
-    return request.app.state.conversation_service.history(employee, conversation_id)
+    items = request.app.state.conversation_service.history(employee, conversation_id)
+    file_service = request.app.state.file_service
+    enriched = []
+    for item in items:
+        row = dict(item)
+        raw_file_ids = list(row.get("file_ids") or [])
+        attachments = []
+        for fid in raw_file_ids:
+            rec = file_service.get(fid, employee.employee_id)
+            if rec and resource_decision(request, employee, rec).allowed:
+                attachments.append({"id": rec["id"], "filename": rec["filename"]})
+        row["file_ids"] = [a["id"] for a in attachments]
+        row["attachments"] = attachments
+        enriched.append(row)
+    return enriched
+
+
+@router.delete("/{conversation_id}/messages/from/{message_id}")
+def truncate_messages_from(
+    conversation_id: str,
+    message_id: str,
+    request: Request,
+    employee: Employee = Depends(get_current_employee),
+) -> dict:
+    _conversation(request, employee, conversation_id)
+    removed = request.app.state.conversation_service.truncate_from(
+        employee, conversation_id, message_id
+    )
+    if not removed:
+        raise HTTPException(status_code=404, detail="Message not found")
+    return {
+        "status": "ok",
+        "removed_id": removed["id"],
+        "removed_role": removed.get("role"),
+        "removed_file_ids": list(removed.get("file_ids") or []),
+    }
+
+
+@router.post("/{conversation_id}/export-docx")
+def export_draft_docx(
+    conversation_id: str,
+    payload: ExportDocxRequest,
+    request: Request,
+    employee: Employee = Depends(get_current_employee),
+) -> Response:
+    conversation = _conversation(request, employee, conversation_id)
+    section = conversation.get("section") or employee.primary_section
+    title = payload.title.strip() or conversation.get("title") or "CourtFlow Draft"
+    docx_bytes = build_draft_docx(
+        title=title,
+        content=payload.content,
+        employee=employee,
+        section=section,
+        generated_on=request.app.state.policy_engine.clock.today(),
+    )
+    filename = safe_docx_filename(title)
+    return Response(
+        content=docx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.patch("/{conversation_id}")
@@ -308,10 +377,55 @@ async def send_message(
     )
 
     history = service.history(employee, conversation_id)
-    service.add_message(employee, conversation_id, "user", payload.content)
+    attached_ids = [record["id"] for record in attached_files]
+
+    # Re-authorize and carry forward prior conversation attachments for follow-up questions
+    context_files = list(attached_files)
+    seen_file_ids = set(attached_ids)
+    max_prior_files = 6
+    prior_added = 0
+    for item in reversed(history):
+        if prior_added >= max_prior_files:
+            break
+        if item.get("role") != "user":
+            continue
+        for fid in reversed(item.get("file_ids") or []):
+            if fid in seen_file_ids:
+                continue
+            seen_file_ids.add(fid)
+            prior_rec = file_service.get(fid, employee.employee_id)
+            if prior_rec and resource_decision(request, employee, prior_rec).allowed:
+                context_files.append(prior_rec)
+                prior_added += 1
+                if prior_added >= max_prior_files:
+                    break
+
+    user_msg = service.add_message(
+        employee, conversation_id, "user", payload.content, file_ids=attached_ids
+    )
     messages = [{"role": item["role"], "content": item["content"]} for item in history]
     messages.append({"role": "user", "content": payload.content})
     orchestrator = Orchestrator(request.app.state.provider)
+
+    # Retrieve authorized internal JUDI evidence (never browses the internet at runtime)
+    rag_evidence = []
+    rag_meta = {"latency_ms": 0.0, "final_count": 0}
+    rag_depts = []
+    rag_block = ""
+    if hasattr(request.app.state, "knowledge_retriever"):
+        try:
+            prior_user_context = " ".join(m["content"] for m in messages[:-1][-2:] if m.get("role") == "user")
+            rag_evidence, rag_meta = request.app.state.knowledge_retriever.retrieve(
+                payload.content,
+                employee,
+                conversation_context=prior_user_context,
+            )
+            rag_depts = match_department_routing(payload.content)
+            rag_block = build_rag_prompt_block(payload.content, rag_evidence, rag_depts)
+        except Exception:
+            logging.getLogger("courtflow").exception("RAG retrieval failed; proceeding without RAG context")
+
+    citations_payload = [e.to_citation_dict() for e in rag_evidence]
 
     async def events():
         if needs_title:
@@ -327,12 +441,18 @@ async def send_message(
             except Exception:
                 pass
 
+        # Emit structured authorized citations ahead of token stream
+        if citations_payload or rag_depts:
+            yield f"data: {json.dumps({'type': 'citations', 'citations': citations_payload, 'departments': rag_depts, 'retrieval_meta': rag_meta})}\n\n"
+
         parts: list[str] = []
+        used_deterministic_fallback = False
         try:
             async for chunk in request.app.state.provider.stream_chat(
                 orchestrator.build_messages(
-                    employee, messages[:-1], payload.content, attached_files, case_context=case_context,
+                    employee, messages[:-1], payload.content, context_files, case_context=case_context,
                     at=request.app.state.policy_engine.clock.today(),
+                    rag_evidence_block=rag_block,
                 )
             ):
                 parts.append(chunk)
@@ -340,16 +460,36 @@ async def send_message(
             content = "".join(parts)
             if not content.strip():
                 raise ValueError("The provider returned an empty response")
-            service.add_message(employee, conversation_id, "assistant", content)
         except ProviderError as error:
-            logging.getLogger("courtflow").warning("Chat generation failed: %s", error.code)
-            yield f"data: {json.dumps({'type': 'error', 'code': error.code, 'message': str(error)})}\n\n"
-            return
+            # Safe grounded deterministic fallback when LLM is unavailable but verified evidence exists
+            if rag_evidence and error.code in {"not_configured", "connection_error", "timeout"}:
+                content = build_deterministic_exact_answer(payload.content, rag_evidence, rag_depts)
+                used_deterministic_fallback = True
+                yield f"data: {json.dumps({'type': 'token', 'content': content})}\n\n"
+            else:
+                logging.getLogger("courtflow").warning("Chat generation failed: %s", error.code)
+                yield f"data: {json.dumps({'type': 'error', 'code': error.code, 'message': str(error)})}\n\n"
+                return
         except Exception:
             logging.getLogger("courtflow").exception("Chat generation failed")
             error = {"type": "error", "message": "Could not generate a response. Please try again."}
             yield f"data: {json.dumps(error)}\n\n"
             return
+
+        # Stage 5: Validate emitted [C#] citations strictly against retrieved evidence
+        val = validate_citations(content, rag_evidence)
+        if not val["all_valid"] and val["invalid_ids"]:
+            content = sanitize_invalid_citations(content, val["invalid_ids"])
+        if hasattr(request.app.state, "knowledge_store") and citations_payload:
+            try:
+                request.app.state.knowledge_store.save_citations(
+                    conversation_id, "", citations_payload, set(val["valid_ids"])
+                )
+            except Exception:
+                logging.getLogger("courtflow").warning("Could not persist citation references")
+
+        assistant_msg = service.add_message(employee, conversation_id, "assistant", content)
+        yield f"data: {json.dumps({'type': 'meta', 'user_message_id': user_msg['id'], 'assistant_message_id': assistant_msg['id'], 'citation_validation': {'referenced': val['referenced_ids'], 'valid': val['valid_ids'], 'invalid': val['invalid_ids'], 'all_valid': val['all_valid']}, 'deterministic_fallback': used_deterministic_fallback, 'retrieval_ms': rag_meta.get('latency_ms', 0.0)})}\n\n"
         yield f"data: {json.dumps({'type': 'done'})}\n\n"
 
     return StreamingResponse(events(), media_type="text/event-stream")

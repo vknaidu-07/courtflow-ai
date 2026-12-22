@@ -1,0 +1,42 @@
+services:
+  - type: web
+    name: courtflow-ai
+    runtime: docker
+    plan: starter
+    region: singapore
+    healthCheckPath: /health
+    disk:
+      name: courtflow-data
+      mountPath: /data
+      sizeGB: 5
+    envVars:
+      - key: APP_ENV
+        value: development
+      - key: DEMO_MODE
+        value: "true"
+      - key: AI_PROVIDER
+        value: live
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: RAG_STORAGE_DIR
+        value: /data/knowledge
+      - key: RAG_SQLITE_PATH
+        value: /data/knowledge/courtflow_rag.sqlite
+      - key: RAG_EMBEDDINGS_PATH
+        value: /data/knowledge/embeddings.npz
+      - key: RAG_VECTORIZER_PATH
+        value: /data/knowledge/vectorizer.pkl
+      - key: JUDI_CORPUS_ROOT
+        value: /data/judi_files
+      - key: FREE_LLM_BASE_URL
+        value: https://integrate.api.nvidia.com/v1
+      - key: FREE_LLM_MODEL
+        value: nvidia/nemotron-3.5-lightning-30b-a3b
+      - key: FREE_LLM_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false

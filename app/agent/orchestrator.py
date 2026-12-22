@@ -9,29 +9,10 @@ from app.providers.base import ChatProvider
 
 
 def _get_designation_guidance(designation: str) -> str:
-    desig = (designation or "").lower()
-    if "junior" in desig or "typist" in desig or "copyist" in desig:
-        return (
-            "- Recipient Calibration: Operational & Clerical Officer (Junior Assistant/Typist/Copyist). "
-            "Provide clear procedural guidance, practical step-by-step next actions, and specific verification checklists."
-        )
-    if "senior" in desig:
-        return (
-            "- Recipient Calibration: Senior Assistant. "
-            "Provide concise operational scrutiny, point out register discrepancies, and focus on procedural rule compliance."
-        )
-    if "superintendent" in desig:
-        return (
-            "- Recipient Calibration: Section Superintendent. "
-            "Provide consolidated review points, administrative impacts, supervisory insights, and ready-to-review briefs."
-        )
-    if "chief" in desig or "judge" in desig or "cao" in desig or "administrative officer" in desig:
-        return (
-            "- Recipient Calibration: Chief Administrative Officer / Judicial Leadership. "
-            "Focus on high-level administrative summaries, institutional statistics, statutory oversight, and establishment governance."
-        )
     return (
-        "- Recipient Calibration: District Court Officer. Maintain clear, collaborative professional communication."
+        "- Response Style: Unified assistant for all court employees regardless of designation. "
+        "Provide clear, direct, accurate guidance with practical checklists, discrepancy flags, "
+        "and concise summaries tailored to the task asked—not the user's title."
     )
 
 
@@ -48,6 +29,7 @@ class Orchestrator:
         attached_files: list[dict[str, Any]] | None = None,
         case_context: dict[str, Any] | None = None,
         at: date | None = None,
+        rag_evidence_block: str = "",
     ) -> list[dict[str, str]]:
         today = (at or date.today()).isoformat()
         sections = sorted(employee.permitted_sections(at or date.today()))
@@ -90,6 +72,7 @@ class Orchestrator:
             f"{designation_guidance}\n"
             f"{case_snippet}\n"
             f"{legal_guidance_snippet}\n"
+            f"{rag_evidence_block}\n"
             "COMMUNICATION ROLE & BEHAVIOUR (DIGITAL COLLEAGUE):\n"
             "You are a collaborative digital colleague, NOT a rigid academic report generator, "
             "corporate boilerplate writer, or robotic chatbot.\n"

@@ -403,8 +403,16 @@ class ConversationService:
             if item["conversation_id"] == conversation_id and item["owner_id"] == employee.employee_id
         ]
 
-    def add_message(self, employee: Employee, conversation_id: str, role: str, content: str) -> dict:
+    def add_message(
+        self,
+        employee: Employee,
+        conversation_id: str,
+        role: str,
+        content: str,
+        file_ids: list[str] | None = None,
+    ) -> dict:
         now = utc_now()
+        stored_file_ids = list(dict.fromkeys(fid for fid in (file_ids or []) if fid))
         if isinstance(self.database, PostgresDatabase):
             with self.database.transaction(employee.employee_id) as connection:
                 row = connection.execute(
@@ -447,7 +455,7 @@ class ConversationService:
                 "id": str(row[0]), "conversation_id": conversation_id,
                 "owner_id": employee.employee_id, "role": role, "content": content,
                 "created_at": row[2], "sequence_no": row[1],
-                "completion_status": row[3],
+                "completion_status": row[3], "file_ids": stored_file_ids,
             }
         message = {
             "id": str(uuid4()),
@@ -455,6 +463,7 @@ class ConversationService:
             "owner_id": employee.employee_id,
             "role": role,
             "content": content,
+            "file_ids": stored_file_ids,
             "created_at": now,
         }
         self.messages.append(message)
@@ -469,6 +478,58 @@ class ConversationService:
                         cs["last_activity_at"] = now
                         cs["updated_at"] = now
         return message
+
+    def truncate_from(
+        self, employee: Employee, conversation_id: str, message_id: str
+    ) -> dict | None:
+        """Remove message_id and any subsequent messages in the conversation."""
+        if isinstance(self.database, PostgresDatabase):
+            with self.database.transaction(employee.employee_id) as connection:
+                target = connection.execute(
+                    """
+                    SELECT m.id, m.role, m.content, m.sequence_no
+                    FROM messages m
+                    JOIN employees e ON e.id = m.owner_employee_id
+                    WHERE m.conversation_id = %s::uuid
+                      AND m.id = %s::uuid
+                      AND e.employee_id = %s
+                    """,
+                    (conversation_id, message_id, employee.employee_id),
+                ).fetchone()
+                if target is None:
+                    return None
+                connection.execute(
+                    """
+                    DELETE FROM messages m
+                    USING employees e
+                    WHERE m.owner_employee_id = e.id
+                      AND e.employee_id = %s
+                      AND m.conversation_id = %s::uuid
+                      AND m.sequence_no >= %s
+                    """,
+                    (employee.employee_id, conversation_id, target[3]),
+                )
+            return {
+                "id": str(target[0]),
+                "role": target[1],
+                "content": target[2],
+                "file_ids": [],
+            }
+
+        conv_indices = [
+            idx for idx, m in enumerate(self.messages)
+            if m["conversation_id"] == conversation_id and m["owner_id"] == employee.employee_id
+        ]
+        target_pos = next(
+            (pos for pos, idx in enumerate(conv_indices) if self.messages[idx]["id"] == message_id),
+            None,
+        )
+        if target_pos is None:
+            return None
+        target_msg = dict(self.messages[conv_indices[target_pos]])
+        remove_indices = set(conv_indices[target_pos:])
+        self.messages[:] = [m for idx, m in enumerate(self.messages) if idx not in remove_indices]
+        return target_msg
 
     def update_title(
         self,

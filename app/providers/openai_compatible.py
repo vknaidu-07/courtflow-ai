@@ -28,13 +28,17 @@ class OpenAICompatibleProvider(ChatProvider):
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
+            "Accept": "text/event-stream",
         }
         payload = {
             "model": self.model,
             "messages": messages,
             "stream": True,
             "temperature": 0.2,
+            "max_tokens": 1024,
         }
+        if "integrate.api.nvidia.com" in self.base_url and "nemotron" in self.model.lower():
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
 
         received_content = False
         completed = False

@@ -1,0 +1,200 @@
+[
+  {
+    "id": "E01",
+    "type": "exact_section_lookup",
+    "query": "Section 138 Negotiable Instruments Act dishonour of cheque",
+    "expected_acts": ["NI_ACT_1881"],
+    "expected_terms": ["dishonour", "cheque", "insufficiency"],
+    "expected_department": null,
+    "expect_abstain": false
+  },
+  {
+    "id": "E02",
+    "type": "exact_section_lookup",
+    "query": "Article 21 Constitution of India protection of life and personal liberty",
+    "expected_acts": ["CONSTITUTION"],
+    "expected_terms": ["life", "personal liberty", "procedure established"],
+    "expected_department": null,
+    "expect_abstain": false
+  },
+  {
+    "id": "E03",
+    "type": "historical_provision",
+    "query": "Section 438 CrPC anticipatory bail direction for grant of bail",
+    "expected_acts": ["CRPC_1973"],
+    "expected_terms": ["bail", "arrest", "high court", "session"],
+    "expected_department": "Criminal Section",
+    "expect_abstain": false
+  },
+  {
+    "id": "E04",
+    "type": "transitional_criminal_law",
+    "query": "Section 531 BNSS repeal and savings pending trial before 1 July 2024",
+    "expected_acts": ["BNSS_2023"],
+    "expected_terms": ["repeal", "savings", "pending", "code of criminal procedure"],
+    "expected_department": null,
+    "expect_abstain": false
+  },
+  {
+    "id": "E05",
+    "type": "new_criminal_law",
+    "query": "Section 63 Bharatiya Sakshya Adhiniyam admissibility of electronic records certificate",
+    "expected_acts": ["BSA_2023"],
+    "expected_terms": ["electronic", "record", "certificate"],
+    "expected_department": null,
+    "expect_abstain": false
+  },
+  {
+    "id": "E06",
+    "type": "situation_to_provision",
+    "query": "A defendant wants a plaint rejected because the suit appears barred by law or discloses no cause of action",
+    "expected_acts": ["CPC_1908"],
+    "expected_terms": ["rejection of plaint", "cause of action", "barred by"],
+    "expected_department": null,
+    "expect_abstain": false
+  },
+  {
+    "id": "E07",
+    "type": "situation_to_provision",
+    "query": "Murder offence committed after 1 July 2024 which new criminal section applies",
+    "expected_acts": ["BNS_2023"],
+    "expected_terms": ["murder", "punishment", "death", "imprisonment for life"],
+    "expected_department": null,
+    "expect_abstain": false
+  },
+  {
+    "id": "E08",
+    "type": "andhra_pradesh_rule",
+    "query": "Andhra Pradesh Civil Rules of Practice execution petition vakalatnama",
+    "expected_acts": ["AP_CIVIL_RULES"],
+    "expected_terms": ["execution", "petition", "decree", "practice"],
+    "expected_department": "Civil Section",
+    "expect_abstain": false
+  },
+  {
+    "id": "E09",
+    "type": "andhra_pradesh_rule",
+    "query": "Andhra Pradesh Criminal Rules of Practice 1990 remand and bail",
+    "expected_acts": ["AP_CRIMINAL_RULES"],
+    "expected_terms": ["criminal", "rules", "bail", "remand", "magistrate"],
+    "expected_department": "Criminal Section",
+    "expect_abstain": false
+  },
+  {
+    "id": "E10",
+    "type": "andhra_pradesh_statute",
+    "query": "Andhra Pradesh Court Fees and Suits Valuation Act 1956 computation of fee",
+    "expected_acts": ["AP_COURT_FEES_1956"],
+    "expected_terms": ["court", "fee", "suit", "valuation"],
+    "expected_department": "Central Filing",
+    "expect_abstain": false
+  },
+  {
+    "id": "E11",
+    "type": "andhra_pradesh_statute",
+    "query": "Andhra Pradesh Rights in Land and Pattadar Pass Books Act 1971",
+    "expected_acts": ["AP_ROR_1971"],
+    "expected_terms": ["pattadar", "pass book", "record of rights", "land"],
+    "expected_department": null,
+    "expect_abstain": false
+  },
+  {
+    "id": "E12",
+    "type": "administrative_routing",
+    "query": "Which section handles certified copy applications CA form and copyist stamps",
+    "expected_acts": [],
+    "expected_terms": ["copy", "certified"],
+    "expected_department": "Copying Section",
+    "expect_abstain": false
+  },
+  {
+    "id": "E13",
+    "type": "administrative_routing",
+    "query": "Which department handles employee leave, service register, and promotion roster",
+    "expected_acts": [],
+    "expected_terms": ["service", "leave", "promotion"],
+    "expected_department": "Establishment Section",
+    "expect_abstain": false
+  },
+  {
+    "id": "E14",
+    "type": "administrative_routing",
+    "query": "Which branch handles process fee, service of summons, bailiff and NSTEP",
+    "expected_acts": [],
+    "expected_terms": ["summons", "process"],
+    "expected_department": "Nazarat",
+    "expect_abstain": false
+  },
+  {
+    "id": "E15",
+    "type": "procedure_and_forms",
+    "query": "What checklist is required for filing a Section 138 NI Act cheque bounce complaint",
+    "expected_acts": [],
+    "expected_terms": ["138", "cheque", "check", "notice"],
+    "expected_department": "Central Filing",
+    "expect_abstain": false
+  },
+  {
+    "id": "E16",
+    "type": "family_and_succession",
+    "query": "Daughter coparcenary birth right Hindu Succession Act 1956 Section 6",
+    "expected_acts": ["HSA_1956"],
+    "expected_terms": ["daughter", "coparcener", "succession"],
+    "expected_department": null,
+    "expect_abstain": false
+  },
+  {
+    "id": "E17",
+    "type": "exceptions_and_provisos",
+    "query": "Proviso exception to limitation period Section 5 Limitation Act sufficient cause",
+    "expected_acts": ["LIMITATION_1963"],
+    "expected_terms": ["sufficient cause", "prescribed period", "appeal", "application"],
+    "expected_department": null,
+    "expect_abstain": false
+  },
+  {
+    "id": "E18",
+    "type": "supreme_court_rules",
+    "query": "Supreme Court Rules 2013 special leave petition filing procedure",
+    "expected_acts": ["SCI_RULES_2013"],
+    "expected_terms": ["special leave", "petition", "supreme court"],
+    "expected_department": null,
+    "expect_abstain": false
+  },
+  {
+    "id": "E19",
+    "type": "cross_domain_special_act",
+    "query": "Right to Information Act 2005 Section 6 request for obtaining information",
+    "expected_acts": ["RTI_2005"],
+    "expected_terms": ["information", "public information officer", "request"],
+    "expected_department": "RTI",
+    "expect_abstain": false
+  },
+  {
+    "id": "E20",
+    "type": "missing_evidence_abstention",
+    "query": "What is the exact penalty under Section 999 of the Martian Space Arbitration Act 2099",
+    "expected_acts": [],
+    "expected_terms": [],
+    "expected_department": null,
+    "expect_abstain": true
+  },
+  {
+    "id": "E21",
+    "type": "comparison_old_vs_new",
+    "query": "Compare Indian Evidence Act 1872 electronic evidence with Bharatiya Sakshya Adhiniyam 2023",
+    "expected_acts": ["IEA_1872", "BSA_2023"],
+    "expected_terms": ["electronic", "record", "admissibility"],
+    "expected_department": null,
+    "expect_abstain": false
+  },
+  {
+    "id": "E22",
+    "type": "ap_modern_procedure",
+    "query": "Andhra Pradesh High Court video conferencing SOP virtual hearing rules",
+    "expected_acts": [],
+    "expected_terms": ["video conferencing", "virtual", "hearing"],
+    "expected_department": "Computer / eCourts Section",
+    "expect_abstain": false
+  }
+]

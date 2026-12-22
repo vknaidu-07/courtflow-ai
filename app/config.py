@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     free_llm_api_key: str | None = Field(default=None, validation_alias="FREE_LLM_API_KEY")
     free_llm_base_url: str | None = Field(default=None, validation_alias="FREE_LLM_BASE_URL")
     free_llm_model: str = Field(default="gpt-4o-mini", validation_alias="FREE_LLM_MODEL")
+    google_client_id: str | None = Field(default=None, validation_alias="GOOGLE_CLIENT_ID")
+    google_client_secret: str | None = Field(default=None, validation_alias="GOOGLE_CLIENT_SECRET")
+    google_redirect_uri: str = Field(
+        default="http://127.0.0.1:8000/auth/google/callback",
+        validation_alias="GOOGLE_REDIRECT_URI",
+    )
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @field_validator("ai_provider")
