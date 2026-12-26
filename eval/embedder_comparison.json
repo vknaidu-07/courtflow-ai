@@ -1,0 +1,55 @@
+{
+  "tfidf_lsa": {
+    "backend": "local-tfidf-lsa-256",
+    "reranker": "disabled",
+    "pure_vector_act_recall_at_6": "5/20 (25.0%)",
+    "pure_vector_mrr": 0.2,
+    "hybrid_act_recall_at_6": "14/20 (70.0%)",
+    "hybrid_mrr": 0.6042,
+    "hybrid_term_hit_at_6": "12/20 (60.0%)",
+    "vec_p50_ms": 68.42,
+    "total_p50_ms": 106.72,
+    "misses": [
+      "S04 (got )",
+      "S10 (got INDIAN_SUCCESSION_1925)",
+      "S16 (got )",
+      "S17 (got )",
+      "S18 (got RERA_2016)",
+      "S19 (got AP_COURT_FEES_1956)"
+    ]
+  },
+  "onnx_bge_rrf": {
+    "backend": "onnx-bge-small-en-v1.5-int8",
+    "reranker": "disabled",
+    "pure_vector_act_recall_at_6": "11/20 (55.0%)",
+    "pure_vector_mrr": 0.3958,
+    "hybrid_act_recall_at_6": "15/20 (75.0%)",
+    "hybrid_mrr": 0.6542,
+    "hybrid_term_hit_at_6": "15/20 (75.0%)",
+    "vec_p50_ms": 14.31,
+    "total_p50_ms": 71.64,
+    "misses": [
+      "S04 (got BNS_2023)",
+      "S16 (got SS_CODE_2020)",
+      "S17 (got RERA_2016)",
+      "S18 (got RERA_2016)",
+      "S19 (got )"
+    ]
+  },
+  "onnx_bge_plus_cross_encoder": {
+    "backend": "onnx-bge-small-en-v1.5-int8",
+    "reranker": "onnx-ms-marco-MiniLM-L-6-v2-int8",
+    "pure_vector_act_recall_at_6": "11/20 (55.0%)",
+    "pure_vector_mrr": 0.3958,
+    "hybrid_act_recall_at_6": "17/20 (85.0%)",
+    "hybrid_mrr": 0.7625,
+    "hybrid_term_hit_at_6": "16/20 (80.0%)",
+    "vec_p50_ms": 13.09,
+    "total_p50_ms": 250.87,
+    "misses": [
+      "S04 (got BNS_2023)",
+      "S18 (got RERA_2016)",
+      "S19 (got NONE)"
+    ]
+  }
+}

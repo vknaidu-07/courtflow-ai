@@ -152,7 +152,12 @@ def main() -> None:
 
     # Write Markdown report
     db_size_mb = round(settings.sqlite_path.stat().st_size / (1024 * 1024), 2) if settings.sqlite_path.exists() else 0
-    emb_size_mb = round(settings.embeddings_path.stat().st_size / (1024 * 1024), 2) if settings.embeddings_path.exists() else 0
+    if settings.onnx_embeddings_path.exists() and retriever._embedding_backend.startswith("onnx-"):
+        emb_size_mb = round(settings.onnx_embeddings_path.stat().st_size / (1024 * 1024), 2)
+    else:
+        emb_size_mb = round(settings.embeddings_path.stat().st_size / (1024 * 1024), 2) if settings.embeddings_path.exists() else 0
+    report["embedding_backend"] = retriever._embedding_backend
+    report["reranker_backend"] = retriever._reranker_backend
     md = [
         "# CourtFlow AI — Measured RAG Evaluation & Benchmark Results\n",
         f"_Measured: {report['timestamp']} against real local JUDI corpus_\n",
@@ -163,6 +168,8 @@ def main() -> None:
         f"| Total Chunks | {stats['chunks_total']:,} |",
         f"| Total Pages | {stats['pages_total']:,} |",
         f"| SQLite + FTS5 Index Size | {db_size_mb} MB |",
+        f"| Embedding Backend | `{retriever._embedding_backend}` |",
+        f"| Reranker Backend | `{retriever._reranker_backend}` |",
         f"| Dense Embeddings Matrix Size | {emb_size_mb} MB |\n",
         "## Measured Retrieval, Routing & Safety Metrics\n",
         "| Metric | Result |",

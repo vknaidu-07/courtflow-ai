@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app.knowledge.embeddings import format_embedding_text
 from app.knowledge.models import DocumentChunk, KnowledgeDocument
 
 
@@ -18,29 +19,48 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _safe_fts_query(text: str) -> str:
-    """Convert raw user query into a safe FTS5 OR/AND match query (no syntax injection)."""
+GENERIC_LEGAL_STOPWORDS = {
+    "the", "and", "for", "that", "this", "with", "from", "are", "was", "were",
+    "what", "which", "who", "when", "where", "how", "why", "can", "could", "should",
+    "would", "will", "does", "did", "has", "have", "had", "into", "about", "under",
+    "over", "between", "after", "before", "their", "there", "then", "than", "any",
+    "all", "but", "not", "you", "your", "please", "tell", "give", "show", "me", "my",
+    "wants", "want", "because", "appears", "discloses", "applies", "apply", "exact",
+    "case", "under", "india", "indian", "andhra", "pradesh", "rules", "rule",
+    "section", "sections", "article", "act", "code", "order", "new", "old", "which",
+    "committed", "offence", "offense", "regarding", "required", "handles", "branch",
+    "department", "high", "court", "practice", "circular", "orders",
+}
+
+
+def _safe_fts_query(text: str, *, exclude_act_title_words: bool = False, max_tokens: int = 10) -> str:
+    """Convert raw user query into a safe FTS5 OR match query (no syntax injection)."""
     # Extract alphanumeric tokens (including Unicode Telugu/Devanagari)
     tokens = re.findall(r"[\w]+", text, flags=re.UNICODE)
-    # Remove tiny English stopwords
-    stop = {
+    base_stop = {
         "the", "and", "for", "that", "this", "with", "from", "are", "was", "were",
         "what", "which", "who", "when", "where", "how", "why", "can", "could", "should",
         "would", "will", "does", "did", "has", "have", "had", "into", "about", "under",
         "over", "between", "after", "before", "their", "there", "then", "than", "any",
         "all", "but", "not", "you", "your", "please", "tell", "give", "show", "me", "my",
     }
-    filtered = [t.lower() for t in tokens if len(t) >= 2 and t.lower() not in stop]
+    strict_stop = GENERIC_LEGAL_STOPWORDS if exclude_act_title_words else base_stop
+    filtered = [t.lower() for t in tokens if len(t) >= 2 and t.lower() not in strict_stop]
+    if not filtered:
+        filtered = [t.lower() for t in tokens if len(t) >= 2 and t.lower() not in base_stop]
     if not filtered:
         filtered = [t.lower() for t in tokens[:6] if t]
-    # Sort by length descending (rare legal terms > generic words) and cap at 8 tokens for sub-60ms FTS5
+    # Preserve key domain terms (exclude pure years only when enough other terms exist)
+    non_year = [t for t in filtered if not (len(t) == 4 and t.isdigit())]
+    if len(non_year) >= 2:
+        filtered = non_year
     dedup: list[str] = []
     seen = set()
-    for t in sorted(filtered, key=len, reverse=True):
+    for t in sorted(filtered, key=lambda tok: (len(tok) >= 4, len(tok)), reverse=True):
         if t not in seen:
             seen.add(t)
             dedup.append(f'"{t}"')
-        if len(dedup) >= 8:
+        if len(dedup) >= max_tokens:
             break
     return " OR ".join(dedup)
 
@@ -61,6 +81,8 @@ class SQLiteKnowledgeStore:
         self._conn.execute("PRAGMA journal_mode=WAL;")
         self._conn.execute("PRAGMA synchronous=NORMAL;")
         self._conn.execute("PRAGMA foreign_keys=ON;")
+        self._act_docs_cache: dict[tuple[str, bool], list[str]] = {}
+        self._act_docs_version: str = ""
         self._init_schema()
 
     def _init_schema(self) -> None:
@@ -482,18 +504,77 @@ class SQLiteKnowledgeStore:
         return self.get_document(doc_id)
 
     def get_all_approved_chunks_for_embedding(self) -> list[tuple[str, str]]:
-        """Return (chunk_id, text_for_embedding) for all non-duplicate approved chunks."""
+        """Return (chunk_id, structured_text_for_embedding) for all non-duplicate approved chunks."""
         with self._lock:
             rows = self._conn.execute(
                 """
-                SELECT c.chunk_id, d.title, c.heading_hierarchy, c.content
+                SELECT c.chunk_id, d.title, d.jurisdiction, c.act_alias,
+                       c.section_number, c.article_number, c.heading_hierarchy, c.content
                 FROM document_chunks c
                 JOIN knowledge_documents d ON d.doc_id = c.doc_id
                 WHERE d.approval_status = 'approved' AND d.is_duplicate = 0
                 ORDER BY c.chunk_id ASC
                 """
             ).fetchall()
-            return [(str(r["chunk_id"]), f"{r['title']} {r['heading_hierarchy']}\n{r['content'][:2500]}") for r in rows]
+            return [
+                (
+                    str(r["chunk_id"]),
+                    format_embedding_text(
+                        str(r["title"] or ""),
+                        str(r["heading_hierarchy"] or ""),
+                        str(r["content"] or ""),
+                        act_alias=str(r["act_alias"] or ""),
+                        jurisdiction=str(r["jurisdiction"] or ""),
+                        section_number=str(r["section_number"] or ""),
+                        article_number=str(r["article_number"] or ""),
+                        max_content_chars=1800,
+                    ),
+                )
+                for r in rows
+            ]
+
+    def _doc_ids_for_acts(self, act_aliases: list[str], include_unapproved: bool) -> list[str]:
+        ver = self.get_corpus_version()
+        if ver != self._act_docs_version:
+            self._act_docs_cache.clear()
+            self._act_docs_version = ver
+        out: list[str] = []
+        seen: set[str] = set()
+        missing: list[str] = []
+        for alias in act_aliases:
+            key = (alias, include_unapproved)
+            cached = self._act_docs_cache.get(key)
+            if cached is None:
+                missing.append(alias)
+            else:
+                for did in cached:
+                    if did not in seen:
+                        seen.add(did)
+                        out.append(did)
+        if missing:
+            ph = ",".join("?" for _ in missing)
+            approval_clause = "1=1" if include_unapproved else "d.approval_status = 'approved'"
+            rows = self._conn.execute(
+                f"""
+                SELECT DISTINCT c.act_alias, c.doc_id
+                FROM document_chunks c
+                JOIN knowledge_documents d ON d.doc_id = c.doc_id
+                WHERE c.act_alias IN ({ph})
+                  AND d.is_duplicate = 0
+                  AND {approval_clause}
+                """,
+                missing,
+            ).fetchall()
+            grouped: dict[str, list[str]] = {a: [] for a in missing}
+            for r in rows:
+                grouped[str(r["act_alias"])].append(str(r["doc_id"]))
+            for a, dids in grouped.items():
+                self._act_docs_cache[(a, include_unapproved)] = dids
+                for did in dids:
+                    if did not in seen:
+                        seen.add(did)
+                        out.append(did)
+        return out
 
     def fts_search(
         self,
@@ -503,22 +584,40 @@ class SQLiteKnowledgeStore:
         max_rank: int = 3,
         court_unit: str = "",
         include_unapproved: bool = False,
+        act_aliases: list[str] | None = None,
     ) -> list[tuple[str, float]]:
-        fts_q = _safe_fts_query(query)
+        fts_q = _safe_fts_query(
+            query,
+            exclude_act_title_words=bool(act_aliases),
+            max_tokens=6 if act_aliases else 8,
+        )
         if not fts_q:
             return []
-        # Fast two-step query: let FTS5 rank internally with LIMIT before joining metadata
-        # (oversamples 2x so authorization/quarantine filtering downstream still retains top hits)
-        sql = """
-            SELECT chunk_id, bm25(chunks_fts, 0.0, 0.0, 5.0, 8.0, 8.0, 1.0) AS score
-            FROM chunks_fts
-            WHERE chunks_fts MATCH ?
-            ORDER BY score ASC
-            LIMIT ?
-        """
         with self._lock:
+            if act_aliases:
+                doc_ids = self._doc_ids_for_acts(act_aliases, include_unapproved)
+                if not doc_ids:
+                    return []
+                placeholders = ",".join("?" for _ in doc_ids)
+                sql = f"""
+                    SELECT chunk_id, bm25(chunks_fts, 0.0, 0.0, 5.0, 8.0, 8.0, 1.0) AS score
+                    FROM chunks_fts
+                    WHERE chunks_fts MATCH ? AND doc_id IN ({placeholders})
+                    ORDER BY score ASC
+                    LIMIT ?
+                """
+                params: tuple[Any, ...] = (fts_q, *doc_ids, limit * 2)
+            else:
+                sql = """
+                    SELECT chunk_id, bm25(chunks_fts, 0.0, 0.0, 5.0, 8.0, 8.0, 1.0) AS score
+                    FROM chunks_fts
+                    WHERE chunks_fts MATCH ?
+                    ORDER BY score ASC
+                    LIMIT ?
+                """
+                params = (fts_q, limit * 2)
             try:
-                rows = self._conn.execute(sql, (fts_q, limit * 2)).fetchall()
+                rows = self._conn.execute(sql, params).fetchall()
                 return [(str(r["chunk_id"]), float(-r["score"])) for r in rows]
             except sqlite3.OperationalError:
                 return []
@@ -528,10 +627,12 @@ class SQLiteKnowledgeStore:
         act_alias: str,
         number: str,
         *,
-        limit: int = 6,
+        limit: int = 24,
         max_rank: int = 3,
         court_unit: str = "",
         include_unapproved: bool = False,
+        preferred_language: str = "en",
+        heading_hint: str = "",
     ) -> list[str]:
         if not number:
             return []
@@ -553,6 +654,12 @@ class SQLiteKnowledgeStore:
         params.extend(allowed_classes)
         if court_unit:
             params.append(court_unit)
+        params.append(preferred_language)
+        if heading_hint:
+            order_hint_sql = "CASE WHEN UPPER(c.heading_hierarchy) LIKE ? THEN 0 ELSE 1 END,"
+            params.append(f"%{heading_hint.upper()}%")
+        else:
+            order_hint_sql = ""
         params.append(limit)
         sql = f"""
             SELECT c.chunk_id
@@ -564,7 +671,12 @@ class SQLiteKnowledgeStore:
               AND {approval_clause}
               AND d.access_classification IN ({placeholders})
               AND {court_clause}
-            ORDER BY CASE WHEN c.parent_chunk_id IS NULL THEN 0 ELSE 1 END, length(c.content) DESC
+            ORDER BY
+              CASE WHEN d.language = ? THEN 0 ELSE 1 END,
+              {order_hint_sql}
+              CASE WHEN c.parent_chunk_id IS NULL THEN 0 ELSE 1 END,
+              COALESCE(c.page_start, 99999) ASC,
+              length(c.content) DESC
             LIMIT ?
         """
         with self._lock:

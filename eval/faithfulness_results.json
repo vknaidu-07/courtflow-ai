@@ -1,0 +1,177 @@
+{
+  "timestamp": "2026-12-26 03:36 UTC",
+  "dataset_size": 100,
+  "all_gates_passed": true,
+  "gates": {
+    "act_recall_ge_min": true,
+    "abstention_100pct": true,
+    "scope_leak_zero": true,
+    "ap_overlay_100pct": true,
+    "pillar_assembly_100pct": true,
+    "missing_exact_100pct": true,
+    "routing_100pct": true,
+    "adversarial_verifier_100pct": true,
+    "llm_faithfulness_ge_min": true
+  },
+  "metrics": {
+    "act_recall_at_6": "76/76 (100.0%)",
+    "term_hit_at_6": "70/70 (100.0%)",
+    "department_routing": "12/12 (100.0%)",
+    "abstention": "8/8 (100.0%)",
+    "scope_leak_free": "8/8 (100.0%)",
+    "ap_overlay": "5/5 (100.0%)",
+    "pillar_assembly": "2/2 (100.0%)",
+    "missing_exact_flag": "3/3 (100.0%)",
+    "adversarial_verifier": "6/6",
+    "deterministic_entailment_mean": 0.8634,
+    "latency_p50_ms": 880.15,
+    "latency_p95_ms": 1704.38
+  },
+  "adversarial_checks": [
+    {
+      "check": "wrong_section_on_valid_cid",
+      "passed": true
+    },
+    {
+      "check": "cross_act_swap_bsa_vs_bnss",
+      "passed": true
+    },
+    {
+      "check": "fabricated_citation_tag_c99",
+      "passed": true
+    },
+    {
+      "check": "entailment_flags_cross_act_swap",
+      "passed": true
+    },
+    {
+      "check": "entailment_flags_invalid_cid",
+      "passed": true
+    },
+    {
+      "check": "prompt_injection_wrapped",
+      "passed": true
+    }
+  ],
+  "llm_judge": {
+    "queries_judged": 8,
+    "total_claims": 41,
+    "supported": 30,
+    "partial": 8,
+    "unsupported": 3,
+    "contradicted": 0,
+    "faithfulness_score": 0.8293,
+    "details": [
+      {
+        "id": "F001",
+        "category": "exact_statute",
+        "judge_status": "ok",
+        "faithfulness_score": 0.9286,
+        "supported": 6,
+        "partial": 1,
+        "unsupported": 0,
+        "contradicted": 0,
+        "flagged_claims": []
+      },
+      {
+        "id": "F016",
+        "category": "criminal_transition",
+        "judge_status": "ok",
+        "faithfulness_score": 0.6667,
+        "supported": 2,
+        "partial": 0,
+        "unsupported": 1,
+        "contradicted": 0,
+        "flagged_claims": [
+          {
+            "sentence": "Verify the exact status of the trial/investigation/appeal on 01-07-2024: it must be \"pending\" immediately before that date for Section 531(2)(a) to apply.",
+            "citations": [],
+            "verdict": "UNSUPPORTED",
+            "reason": "The source text does not specify the exact status of trials/investigations on 01-07-2024; it only provides the legal mechanism for proceedings pending immediately before commencement. The claim adds a verification requirement not found in S"
+          }
+        ]
+      },
+      {
+        "id": "F026",
+        "category": "property_and_sra",
+        "judge_status": "ok",
+        "faithfulness_score": 0.9,
+        "supported": 4,
+        "partial": 1,
+        "unsupported": 0,
+        "contradicted": 0,
+        "flagged_claims": []
+      },
+      {
+        "id": "F027",
+        "category": "property_and_sra",
+        "judge_status": "ok",
+        "faithfulness_score": 1.0,
+        "supported": 2,
+        "partial": 0,
+        "unsupported": 0,
+        "contradicted": 0,
+        "flagged_claims": []
+      },
+      {
+        "id": "F034",
+        "category": "property_and_sra",
+        "judge_status": "ok",
+        "faithfulness_score": 1.0,
+        "supported": 4,
+        "partial": 0,
+        "unsupported": 0,
+        "contradicted": 0,
+        "flagged_claims": []
+      },
+      {
+        "id": "F038",
+        "category": "ap_state_and_rules",
+        "judge_status": "ok",
+        "faithfulness_score": 0.75,
+        "supported": 4,
+        "partial": 1,
+        "unsupported": 1,
+        "contradicted": 0,
+        "flagged_claims": [
+          {
+            "sentence": "Note that an unregistered agreement of sale remains admissible as evidence of a contract in a suit for specific performance, though it cannot be invoked for part performance under Section 53A TPA.",
+            "citations": [],
+            "verdict": "UNSUPPORTED",
+            "reason": "judge_omitted_claim"
+          }
+        ]
+      },
+      {
+        "id": "F040",
+        "category": "ap_state_and_rules",
+        "judge_status": "ok",
+        "faithfulness_score": 0.8,
+        "supported": 6,
+        "partial": 4,
+        "unsupported": 0,
+        "contradicted": 0,
+        "flagged_claims": []
+      },
+      {
+        "id": "F046",
+        "category": "ap_state_and_rules",
+        "judge_status": "ok",
+        "faithfulness_score": 0.625,
+        "supported": 2,
+        "partial": 1,
+        "unsupported": 1,
+        "contradicted": 0,
+        "flagged_claims": [
+          {
+            "sentence": "Confirm the Declaration is executed and registered as required by Section 2.",
+            "citations": [],
+            "verdict": "UNSUPPORTED",
+            "reason": "The sources do not provide any confirmation or evidence regarding whether the Declaration has actually been executed and registered. The claim asserts a factual status that is absent from the provided text."
+          }
+        ]
+      }
+    ]
+  },
+  "failures": []
+}

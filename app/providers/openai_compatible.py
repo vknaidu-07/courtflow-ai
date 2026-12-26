@@ -34,8 +34,9 @@ class OpenAICompatibleProvider(ChatProvider):
             "model": self.model,
             "messages": messages,
             "stream": True,
-            "temperature": 0.2,
-            "max_tokens": 1024,
+            "temperature": 0.1,
+            "top_p": 0.9,
+            "max_tokens": 1536,
         }
         if "integrate.api.nvidia.com" in self.base_url and "nemotron" in self.model.lower():
             payload["chat_template_kwargs"] = {"enable_thinking": False}

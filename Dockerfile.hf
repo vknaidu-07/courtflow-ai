@@ -10,19 +10,24 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=7860 \
     RAG_STORAGE_DIR=/data/knowledge \
     RAG_SQLITE_PATH=/data/knowledge/courtflow_rag.sqlite \
-    RAG_EMBEDDINGS_PATH=/data/knowledge/embeddings.npz \
-    RAG_VECTORIZER_PATH=/data/knowledge/vectorizer.pkl \
+    RAG_EMBEDDING_BACKEND=onnx_bge \
+    RAG_ONNX_MODEL_DIR=/data/knowledge/models/bge-small-en-v1.5 \
+    RAG_ONNX_EMBEDDINGS_PATH=/data/knowledge/embeddings_bge.npy \
+    RAG_ONNX_CHUNK_IDS_PATH=/data/knowledge/chunk_ids_bge.json \
+    RAG_RERANKER_ENABLED=auto \
+    RAG_RERANKER_MODEL_DIR=/data/knowledge/models/ms-marco-MiniLM-L-6-v2 \
+    RAG_ENTAILMENT_JUDGE=false \
     JUDI_CORPUS_ROOT=/data/judi_files
 
 WORKDIR /app
 
-# HF Spaces runs as uid 1000
+# HF Spaces runs containers as uid 1000
 RUN useradd -m -u 1000 user \
     && mkdir -p /data/knowledge /data/judi_files /app/storage/knowledge \
     && chown -R user:user /app /data
 
 COPY requirements.txt ./
-RUN pip install --upgrade pip && pip install -r requirements.txt huggingface_hub>=0.24
+RUN pip install --upgrade pip && pip install -r requirements.txt "huggingface_hub>=0.24"
 
 COPY --chown=user:user app ./app
 COPY --chown=user:user db ./db
@@ -33,5 +38,8 @@ COPY --chown=user:user pyproject.toml VERSION ./
 USER user
 
 EXPOSE 7860
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/health', timeout=4)"
 
 CMD ["sh", "-c", "python scripts/hf_bootstrap.py && uvicorn app.main:app --host 0.0.0.0 --port 7860 --proxy-headers --forwarded-allow-ips='*'"]

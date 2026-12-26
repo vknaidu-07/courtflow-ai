@@ -12,15 +12,35 @@ from app.knowledge.quality import ExtractedPage
 
 # Structural boundary patterns (ordered from macro -> micro)
 CHAPTER_RE = re.compile(r"^\s*((?:CHAPTER|PART|ORDER|SCHEDULE)\s+[IVXLC\d]+(?:[A-Z])?(?:[\s.:—\-]+[^\n]{0,100})?)\s*$", re.IGNORECASE)
+# Footnote / IndiaCode amendment-history lines that start with "<num>. " — must NEVER become section_number!
+FOOTNOTE_LINE_RE = re.compile(
+    r"^\s*\d+[A-Z]?\.\s+(?:"
+    r"(?:Subs|Ins|Omitted|Rep|Re-numbered|Renumbered|Added|Substituted|Inserted|Amended|See|Cf)\b|"
+    r"(?:The\s+)?(?:proviso|words?|figures?|clause|sub-section|section|explanation|entry|item|brackets?|letter)\b.{0,80}\b(?:subs|ins|omitted|rep|added)\b|"
+    r"w\.e\.f\.|"
+    r"S\.O\.\s*\d|"
+    r"G\.S\.R\.\s*\d|"
+    r"Vide\s+|"
+    r"Notification\s+No\.|"
+    r"Corrigendum\b|"
+    r"Act\s+\d+\s+of\s+\d{4}\s*,\s*s\.|"
+    r"The\s+[A-Z][^\n]{0,70}\(Amendment\)\s+Act,\s+\d{4}|"
+    r"Short\s+title\s+and\s+commencement\s*$"
+    r")",
+    re.IGNORECASE,
+)
 # Section/Article/Rule headings typical in India Code bare acts & AP Rules of Practice
+# Supports inline em-dash definitions ("54. “Sale” defined.—..."), "53A. Part performance.—...", "17(1A). ..."
 SECTION_RE = re.compile(
-    r"^\s*(?:(?P<kind>Article|ARTICLE|Rule|RULE|Section|SECTION)\s+)?(?P<num>\d+[A-Z]{0,2})\.\s+(?P<heading>[A-Z][^\n]{2,110})$"
+    r"^\s*(?:\d+\s*\[)*(?:(?P<kind>Article|ARTICLE|Rule|RULE|Section|SECTION)\s+)?"
+    r"(?P<num>\d+[A-Z]{0,2}(?:\(\d+[A-Z]?\))?)\.\s*"
+    r"(?P<heading>[\"“‘A-Z][^\n]{2,150})"
 )
 ARTICLE_RE = re.compile(
-    r"^\s*(?:Article\s+)?(?P<num>\d+[A-Z]{0,2})\.\s+(?P<heading>[^\n]{3,110})$"
+    r"^\s*(?:\d+\s*\[)*(?:Article\s+)?(?P<num>\d+[A-Z]{0,2})\.\s*(?P<heading>[\"“‘A-Z][^\n]{3,140})"
 )
 RULE_RE = re.compile(
-    r"^\s*(?:Rule|RULE)\s+(?P<num>\d+[A-Z]{0,2}(?:\([a-z0-9]+\))?)[\s.:\—\-]+(?P<heading>[^\n]{0,100})$"
+    r"^\s*(?:Rule|RULE)\s+(?P<num>\d+[A-Z]{0,2}(?:\([a-z0-9]+\))?)[\s.:\—\-]+(?P<heading>[^\n]{0,120})$"
 )
 ORDER_RULE_RE = re.compile(
     r"^\s*(?:ORDER\s+[IVXLC\d]+|Rule\s+\d+[A-Z]?)\b[^\n]{0,90}$", re.IGNORECASE
@@ -137,12 +157,19 @@ def _is_statute_or_rule(doc: KnowledgeDocument) -> bool:
 def _detect_line_boundary(line: str, is_const: bool, is_judg: bool, is_stat: bool) -> tuple[str, str, str, str] | None:
     """Return (kind, section_num, article_num, heading) if line starts a legal unit."""
     s = line.strip()
-    if not s or len(s) > 160:
+    if not s:
+        return None
+    if len(s) > 190 and "—" not in s[:110] and ".-" not in s[:110]:
         return None
     mc = CHAPTER_RE.match(s)
     if mc:
         return ("chapter", "", "", mc.group(1).strip()[:120])
 
+    # Never promote IndiaCode amendment/footnote lines (e.g. "8. Subs. by s. 15, ibid.") to section anchors!
+    if FOOTNOTE_LINE_RE.match(s) or re.search(r"\b(?:subs\.|ins\.|omitted|rep\.)\s+by\b|\bibid\.", s[:140], re.IGNORECASE):
+        return None
+
+    # Ignore bare State-amendment notes embedded inline inside Central Acts (e.g. "Amendment of section 6.-")
     if is_const:
         ma = ARTICLE_RE.match(s)
         if ma and not re.match(r"^\d{4}$", ma.group("num")):
@@ -159,10 +186,15 @@ def _detect_line_boundary(line: str, is_const: bool, is_judg: bool, is_stat: boo
         ms = SECTION_RE.match(s)
         if ms:
             num = ms.group("num")
+            hd_raw = ms.group("heading").strip()
+            # Reject obvious non-section prose lines (e.g. "12. This Act applies..." without em-dash)
+            # Only require em-dash/short heading look when line is long (> 115 chars)
+            if len(s) > 115 and "—" not in hd_raw[:85] and ".-" not in hd_raw[:85] and ":-" not in hd_raw[:85]:
+                return None
             nval = int(re.match(r"\d+", num).group(0))
             if 1 <= nval <= 600:
                 kind = (ms.group("kind") or "Section").capitalize()
-                hd = ms.group("heading").strip()[:100]
+                hd = hd_raw[:100]
                 if kind == "Article":
                     return ("section", "", num, f"Article {num}. {hd}")
                 return ("section", num, "", f"{kind} {num}. {hd}")
@@ -173,6 +205,28 @@ def _detect_line_boundary(line: str, is_const: bool, is_judg: bool, is_stat: boo
             return ("paragraph", "", "", f"Para {mp.group(1)}")
 
     return None
+
+
+def validate_chunk_metadata(chunks: list[DocumentChunk]) -> dict[str, int]:
+    """Post-extraction audit of section/article tagging quality for one document."""
+    footnote_tagged = 0
+    empty_nums = 0
+    seen_nums: dict[str, int] = {}
+    for c in chunks:
+        num = c.section_number or c.article_number
+        if not num:
+            empty_nums += 1
+            continue
+        seen_nums[num] = seen_nums.get(num, 0) + 1
+        if len(c.content) < 260 and re.search(r"\b(?:subs\.|ins\.|omitted|rep\.)\s+by\b|\bibid\.", c.content, re.IGNORECASE):
+            footnote_tagged += 1
+    dup_nums = sum(1 for v in seen_nums.values() if v > 3)
+    return {
+        "total_chunks": len(chunks),
+        "empty_number_chunks": empty_nums,
+        "footnote_tagged_chunks": footnote_tagged,
+        "high_duplicate_numbers": dup_nums,
+    }
 
 
 def chunk_document(
@@ -415,5 +469,16 @@ def chunk_document(
                     content_hash=_hash_text(sp),
                 )
             )
+
+    # Fourth pass: validate metadata and flag any residual footnote contamination
+    audit = validate_chunk_metadata(out_chunks)
+    if audit["footnote_tagged_chunks"] > 0:
+        flag = f"footnote_tagged:{audit['footnote_tagged_chunks']}"
+        if flag not in doc.quality_flags:
+            doc.quality_flags.append(flag)
+    if audit["high_duplicate_numbers"] > 0:
+        flag = f"dup_section_nums:{audit['high_duplicate_numbers']}"
+        if flag not in doc.quality_flags:
+            doc.quality_flags.append(flag)
 
     return out_chunks

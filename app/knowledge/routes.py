@@ -218,7 +218,25 @@ def open_source_pdf(
         raise HTTPException(status_code=403, detail="Invalid document location") from None
 
     if not target.exists() or not target.is_file():
-        raise HTTPException(status_code=404, detail="Original source PDF is missing on disk")
+        # Optional lazy single-PDF fetch from private HF Dataset (used on Render Free ephemeral disk)
+        if settings.hf_dataset_repo:
+            try:
+                from huggingface_hub import hf_hub_download
+
+                posix_rel = rel_path.replace("\\", "/").lstrip("/")
+                hf_hub_download(
+                    repo_id=settings.hf_dataset_repo,
+                    repo_type="dataset",
+                    filename=f"judi_files/{posix_rel}",
+                    local_dir=str(settings.corpus_root.parent),
+                    token=settings.hf_token or None,
+                )
+                target = (root_resolved / rel_path).resolve()
+                target.relative_to(root_resolved)
+            except Exception:
+                logger.warning("Lazy PDF fetch failed for doc_id=%s", doc_id)
+        if not target.exists() or not target.is_file():
+            raise HTTPException(status_code=404, detail="Original source PDF is missing on disk")
 
     request.app.state.audit_service.record(
         "knowledge_pdf_opened",

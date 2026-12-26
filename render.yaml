@@ -2,13 +2,10 @@ services:
   - type: web
     name: courtflow-ai
     runtime: docker
-    plan: starter
+    dockerfilePath: ./Dockerfile.render-free
+    plan: free
     region: singapore
     healthCheckPath: /health
-    disk:
-      name: courtflow-data
-      mountPath: /data
-      sizeGB: 5
     envVars:
       - key: APP_ENV
         value: development
@@ -22,10 +19,22 @@ services:
         value: /data/knowledge
       - key: RAG_SQLITE_PATH
         value: /data/knowledge/courtflow_rag.sqlite
-      - key: RAG_EMBEDDINGS_PATH
-        value: /data/knowledge/embeddings.npz
-      - key: RAG_VECTORIZER_PATH
-        value: /data/knowledge/vectorizer.pkl
+      - key: RAG_EMBEDDING_BACKEND
+        value: onnx_bge
+      - key: RAG_MMAP_EMBEDDINGS
+        value: "true"
+      - key: RAG_ONNX_MODEL_DIR
+        value: /data/knowledge/models/bge-small-en-v1.5
+      - key: RAG_ONNX_EMBEDDINGS_PATH
+        value: /data/knowledge/embeddings_bge.npy
+      - key: RAG_ONNX_CHUNK_IDS_PATH
+        value: /data/knowledge/chunk_ids_bge.json
+      - key: RAG_RERANKER_ENABLED
+        value: "false"
+      - key: RAG_ENTAILMENT_JUDGE
+        value: "false"
+      - key: HF_BOOTSTRAP_SKIP_PDFS
+        value: "true"
       - key: JUDI_CORPUS_ROOT
         value: /data/judi_files
       - key: FREE_LLM_BASE_URL
@@ -39,4 +48,8 @@ services:
       - key: GOOGLE_CLIENT_SECRET
         sync: false
       - key: GOOGLE_REDIRECT_URI
+        sync: false
+      - key: HF_DATASET_REPO
+        value: kushwanthkrishna/courtflowai-data
+      - key: HF_TOKEN
         sync: false

@@ -21,12 +21,14 @@ from app.conversations.schemas import (
 )
 from app.errors import AuthorizationError
 from app.identity.models import Employee
+from app.knowledge.entailment import check_entailment_deterministic, judge_entailment_async
 from app.knowledge.rag_service import (
     build_deterministic_exact_answer,
     build_rag_prompt_block,
     match_department_routing,
     sanitize_invalid_citations,
     validate_citations,
+    verify_statutory_claims,
 )
 from app.providers.base import ProviderError
 from app.authorization.resources import require_resource, resource_decision
@@ -421,7 +423,12 @@ async def send_message(
                 conversation_context=prior_user_context,
             )
             rag_depts = match_department_routing(payload.content)
-            rag_block = build_rag_prompt_block(payload.content, rag_evidence, rag_depts)
+            rag_block = build_rag_prompt_block(
+                payload.content,
+                rag_evidence,
+                rag_depts,
+                missing_exact_provisions=rag_meta.get("missing_exact_provisions"),
+            )
         except Exception:
             logging.getLogger("courtflow").exception("RAG retrieval failed; proceeding without RAG context")
 
@@ -476,10 +483,37 @@ async def send_message(
             yield f"data: {json.dumps(error)}\n\n"
             return
 
-        # Stage 5: Validate emitted [C#] citations strictly against retrieved evidence
+        # Stage 5: Validate emitted [C#] citations AND statutory provision numbers against retrieved evidence
         val = validate_citations(content, rag_evidence)
         if not val["all_valid"] and val["invalid_ids"]:
             content = sanitize_invalid_citations(content, val["invalid_ids"])
+        prov_check = verify_statutory_claims(content, rag_evidence) if rag_evidence else {
+            "cited_provisions": [], "verified": [], "unverified": [], "all_verified": True,
+        }
+        entailment_res = {"judge_mode": "none", "judge_status": "skipped", "total_claims": 0, "faithfulness_score": 1.0, "all_supported": True, "flagged_claims": []}
+        if rag_evidence and not used_deterministic_fallback:
+            k_settings = getattr(request.app.state, "knowledge_settings", None)
+            if k_settings and getattr(k_settings, "entailment_judge_enabled", False):
+                entailment_res = await judge_entailment_async(
+                    payload.content,
+                    content,
+                    rag_evidence,
+                    request.app.state.provider,
+                    max_claims=getattr(k_settings, "entailment_max_claims", 12),
+                )
+            else:
+                entailment_res = check_entailment_deterministic(content, rag_evidence)
+        if rag_evidence and prov_check["unverified"]:
+            unv = ", ".join(prov_check["unverified"][:5])
+            content = (
+                f"{content}\n\n"
+                f"> **Verification note:** The following referenced provision(s) did not appear verbatim in the retrieved JUDI excerpts and should be verified directly before reliance: **{unv}**."
+            )
+        elif rag_evidence and entailment_res.get("judge_mode") == "llm_judge" and entailment_res.get("contradicted", 0) > 0:
+            content = (
+                f"{content}\n\n"
+                f"> **Verification note:** Our entailment check flagged **{entailment_res['contradicted']}** claim(s) that may conflict with the cited JUDI excerpts; please review the attached sources directly."
+            )
         if hasattr(request.app.state, "knowledge_store") and citations_payload:
             try:
                 request.app.state.knowledge_store.save_citations(
@@ -489,7 +523,7 @@ async def send_message(
                 logging.getLogger("courtflow").warning("Could not persist citation references")
 
         assistant_msg = service.add_message(employee, conversation_id, "assistant", content)
-        yield f"data: {json.dumps({'type': 'meta', 'user_message_id': user_msg['id'], 'assistant_message_id': assistant_msg['id'], 'citation_validation': {'referenced': val['referenced_ids'], 'valid': val['valid_ids'], 'invalid': val['invalid_ids'], 'all_valid': val['all_valid']}, 'deterministic_fallback': used_deterministic_fallback, 'retrieval_ms': rag_meta.get('latency_ms', 0.0)})}\n\n"
+        yield f"data: {json.dumps({'type': 'meta', 'user_message_id': user_msg['id'], 'assistant_message_id': assistant_msg['id'], 'citation_validation': {'referenced': val['referenced_ids'], 'valid': val['valid_ids'], 'invalid': val['invalid_ids'], 'all_valid': val['all_valid']}, 'provision_verification': prov_check, 'entailment': {'mode': entailment_res['judge_mode'], 'status': entailment_res['judge_status'], 'total_claims': entailment_res['total_claims'], 'faithfulness_score': entailment_res['faithfulness_score'], 'all_supported': entailment_res['all_supported'], 'flagged_count': len(entailment_res.get('flagged_claims', []))}, 'deterministic_fallback': used_deterministic_fallback, 'retrieval_ms': rag_meta.get('latency_ms', 0.0)})}\n\n"
         yield f"data: {json.dumps({'type': 'done'})}\n\n"
 
     return StreamingResponse(events(), media_type="text/event-stream")

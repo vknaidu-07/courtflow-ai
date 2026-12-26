@@ -1,0 +1,22 @@
+[
+  {"id": "S01", "query": "can a court stop someone from selling disputed property before the trial ends", "expected_acts": ["CPC_1908"], "expected_terms": ["injunction", "property", "alienated"]},
+  {"id": "S02", "query": "someone gave a fake bank slip that bounced for no balance in account", "expected_acts": ["NI_ACT_1881"], "expected_terms": ["cheque", "insufficiency", "dishonour"]},
+  {"id": "S03", "query": "police arrest without magistrate warrant for serious crime", "expected_acts": ["BNSS_2023", "CRPC_1973"], "expected_terms": ["arrest", "without warrant", "cognizable"]},
+  {"id": "S04", "query": "wife asking husband for monthly living expenses after separation", "expected_acts": ["BNSS_2023", "CRPC_1973", "HMA_1955", "HAMA_1956"], "expected_terms": ["maintenance", "wife"]},
+  {"id": "S05", "query": "can a confession made in police custody be used against the accused at trial", "expected_acts": ["BSA_2023", "IEA_1872"], "expected_terms": ["confession", "police", "proved"]},
+  {"id": "S06", "query": "citizen wants copies of government office records within thirty days", "expected_acts": ["RTI_2005"], "expected_terms": ["information", "thirty days"]},
+  {"id": "S07", "query": "time limit missed to file an appeal because appellant was hospitalized", "expected_acts": ["LIMITATION_1963"], "expected_terms": ["sufficient cause", "prescribed period"]},
+  {"id": "S08", "query": "what makes a private promise legally binding agreement with consent and consideration", "expected_acts": ["CONTRACT_1872"], "expected_terms": ["contract", "agreement", "consideration", "free consent"]},
+  {"id": "S09", "query": "two parties agree to settle business dispute privately outside court through neutral person", "expected_acts": ["ARBITRATION_1996"], "expected_terms": ["arbitration", "arbitrator", "agreement"]},
+  {"id": "S10", "query": "daughter claiming equal ancestral family property share like a son", "expected_acts": ["HSA_1956"], "expected_terms": ["daughter", "coparcener"]},
+  {"id": "S11", "query": "killing someone in a sudden fight without premeditation reduces crime from murder", "expected_acts": ["BNS_2023", "IPC_1860"], "expected_terms": ["culpable homicide", "sudden fight", "premeditation"]},
+  {"id": "S12", "query": "harassing a married woman with demands for money or gifts from in-laws", "expected_acts": ["DOWRY_1961", "BNS_2023", "IPC_1860"], "expected_terms": ["dowry", "cruelty", "husband"]},
+  {"id": "S13", "query": "recording someone talking on WhatsApp phone call as proof in court", "expected_acts": ["BSA_2023", "IEA_1872"], "expected_terms": ["electronic", "record", "certificate"]},
+  {"id": "S14", "query": "fundamental right to freedom of speech and expression and peaceful assembly", "expected_acts": ["CONSTITUTION"], "expected_terms": ["freedom of speech", "assemble peaceably"]},
+  {"id": "S15", "query": "protection against being punished twice for the same criminal act", "expected_acts": ["CONSTITUTION", "BNSS_2023", "CRPC_1973"], "expected_terms": ["same offence", "prosecuted and punished"]},
+  {"id": "S16", "query": "employer company cannot repay its bank loans and creditors start insolvency process", "expected_acts": ["IBC_2016", "SARFAESI_2002"], "expected_terms": ["insolvency", "default", "creditor"]},
+  {"id": "S17", "query": "selling land or house permanently transfers ownership via written registered deed", "expected_acts": ["TPA_1882", "REGISTRATION_1908"], "expected_terms": ["sale", "transfer of ownership", "immovable property"]},
+  {"id": "S18", "query": "mandatory registration of real estate documents so they are valid as evidence", "expected_acts": ["REGISTRATION_1908"], "expected_terms": ["compulsory", "registration", "immovable property"]},
+  {"id": "S19", "query": "tenant landlord or neighbor blocking sunlight and pathway used for twenty years", "expected_acts": ["EASEMENTS_1882"], "expected_terms": ["easement", "twenty years", "peaceably"]},
+  {"id": "S20", "query": "accident victim hit by a speeding truck seeking compensation insurance claim", "expected_acts": ["MV_ACT_1988"], "expected_terms": ["compensation", "motor vehicle", "accident"]}
+]

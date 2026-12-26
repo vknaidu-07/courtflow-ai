@@ -141,24 +141,28 @@ def run_ingestion(
                     f"chunks={stats['chunks_written']} pages={stats['pages_extracted']}"
                 )
 
-        # Build / refresh dense local semantic embeddings over approved non-duplicate chunks
+        # Note: active semantic search uses ONNX BGE-small (storage/knowledge/embeddings_bge.npy).
+        # Rebuild legacy TF-IDF+LSA only when explicitly configured; keep BGE refresh hint in stats.
         emb_ms = 0.0
-        if rebuild_embeddings and (stats["processed"] > 0 or not settings.embeddings_path.exists()):
-            t_emb = time.perf_counter()
-            pairs = store.get_all_approved_chunks_for_embedding()
-            if len(pairs) >= 10:
-                cids = [p[0] for p in pairs]
-                texts = [p[1] for p in pairs]
-                print(f"[ingest] Building local {settings.embedding_dims}-dim TF-IDF+LSA embeddings for {len(texts)} chunks...")
-                embedder = TfidfLsaEmbedder(dims=settings.embedding_dims)
-                matrix = embedder.fit_transform(texts)
-                embedder.save(settings.vectorizer_path, settings.embeddings_path, cids, matrix)
-                emb_ms = (time.perf_counter() - t_emb) * 1000
-                stats["embeddings_count"] = len(cids)
-                stats["embeddings_dims"] = int(matrix.shape[1])
-                stats["embedding_build_ms"] = round(emb_ms, 1)
-                stats["embedding_throughput_chunks_per_sec"] = round(len(cids) / max(emb_ms / 1000.0, 0.001), 1)
-                print(f"[ingest] Saved embeddings: {matrix.shape} in {emb_ms/1000:.2f}s")
+        if rebuild_embeddings and settings.embedding_backend.lower() == "tfidf_lsa":
+            if stats["processed"] > 0 or not settings.embeddings_path.exists():
+                t_emb = time.perf_counter()
+                pairs = store.get_all_approved_chunks_for_embedding()
+                if len(pairs) >= 10:
+                    cids = [p[0] for p in pairs]
+                    texts = [p[1] for p in pairs]
+                    print(f"[ingest] Building local {settings.embedding_dims}-dim TF-IDF+LSA embeddings for {len(texts)} chunks...")
+                    embedder = TfidfLsaEmbedder(dims=settings.embedding_dims)
+                    matrix = embedder.fit_transform(texts)
+                    embedder.save(settings.vectorizer_path, settings.embeddings_path, cids, matrix)
+                    emb_ms = (time.perf_counter() - t_emb) * 1000
+                    stats["embeddings_count"] = len(cids)
+                    stats["embeddings_dims"] = int(matrix.shape[1])
+                    stats["embedding_build_ms"] = round(emb_ms, 1)
+                    stats["embedding_throughput_chunks_per_sec"] = round(len(cids) / max(emb_ms / 1000.0, 0.001), 1)
+                    print(f"[ingest] Saved embeddings: {matrix.shape} in {emb_ms/1000:.2f}s")
+        elif rebuild_embeddings and stats["processed"] > 0:
+            stats["onnx_bge_refresh_command"] = "python scripts/rechunk_statutes.py --doc-ids <UPDATED_IDS> (or scripts/build_onnx_embeddings.py for full rebuild)"
 
         corpus_ver = store.bump_corpus_version()
         stats["corpus_version"] = corpus_ver

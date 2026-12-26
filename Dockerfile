@@ -10,8 +10,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8000 \
     RAG_STORAGE_DIR=/data/knowledge \
     RAG_SQLITE_PATH=/data/knowledge/courtflow_rag.sqlite \
-    RAG_EMBEDDINGS_PATH=/data/knowledge/embeddings.npz \
-    RAG_VECTORIZER_PATH=/data/knowledge/vectorizer.pkl \
+    RAG_EMBEDDING_BACKEND=onnx_bge \
+    RAG_ONNX_MODEL_DIR=/data/knowledge/models/bge-small-en-v1.5 \
+    RAG_ONNX_EMBEDDINGS_PATH=/data/knowledge/embeddings_bge.npy \
+    RAG_ONNX_CHUNK_IDS_PATH=/data/knowledge/chunk_ids_bge.json \
+    RAG_RERANKER_ENABLED=auto \
+    RAG_RERANKER_MODEL_DIR=/data/knowledge/models/ms-marco-MiniLM-L-6-v2 \
+    RAG_ENTAILMENT_JUDGE=false \
     JUDI_CORPUS_ROOT=/data/judi_files
 
 WORKDIR /app
